@@ -62,6 +62,30 @@ Feature vectors come from **method-specific builders** (`HabitPredictionFeatureB
 | TFLite weights | `app/src/main/assets/habit_predictor.tflite` |
 | K-Means / Apriori / moving average | Run on device when user opens Insights (no extra training file) |
 
+## Evaluation (habit prediction quality)
+
+Walk-forward scoring lives in `domain/ai/evaluation/`:
+
+| Piece | Role |
+|-------|------|
+| `HabitPredictionEvaluator` | Same calendar samples for every predictor; history excludes the target day |
+| `PredictionMetrics` | Accuracy, balanced accuracy (exposes constant “complete”), tie-aware AUC, Brier |
+| `HistoricalRateHabitPredictor` | Reference “no model” baseline (not in `StrategyFactory`) |
+| `MetricSummaries` | Mean / SD across seeds for thesis tables |
+
+**On device (Mac):** attach phone or emulator, then:
+
+```bash
+export JAVA_HOME="/Applications/Android Studio.app/Contents/jbr/Contents/Home"
+./gradlew :app:connectedDebugAndroidTest \
+  -Pandroid.testInstrumentationRunnerArguments.class=com.azizov.habitsense.PredictionEvaluationInstrumentedTest
+adb logcat -d -s HabitSenseEval
+```
+
+`PredictionEvaluationInstrumentedTest` seeds Room with ENRICHED data (seeds 101–110), evaluates HistoricalRate / MovingAverage / TFLite from `2026-01-08`, and logs per-seed rows plus a summary. This is the **before-retrain reference** until step 3 replaces `habit_predictor.tflite`.
+
+`StrategyExecutor` still records **runtime and memory** per run; the harness records **prediction quality**. They complement each other.
+
 ## What androidTest proves today
 
 | Level | Meaning |
@@ -69,7 +93,7 @@ Feature vectors come from **method-specific builders** (`HabitPredictionFeatureB
 | **Smoke** | Strategies run; TFLite loads; experiment row inserted. |
 | **Correctness** | Dataset labels match Room; moving average matches hand calculation; heuristic rules match days that satisfy them; multi-day prediction eval beats random guessing on seeded enriched data; a habit created later stays inactive on earlier dates even if a log exists. |
 
-androidTest is **not** the thesis results chapter (no published baseline-vs-complex tables). It is a **safety net** that the finished app’s brain behaves consistently before you wire Compose screens.
+androidTest is a **safety net** for pipeline semantics. The only numerical baseline-vs-complex table so far is for habit prediction (`PredictionEvaluationInstrumentedTest` + Logcat `HabitSenseEval`); clustering and correlation have no quality tables yet.
 
 ## Typical real-user flow (what UI will mirror)
 

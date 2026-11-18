@@ -30,6 +30,9 @@
       <SelectionState runConfigName="repository_keepsLaterHabitsInactiveOnEarlierDates()">
         <option name="selectionMode" value="DROPDOWN" />
       </SelectionState>
+      <SelectionState runConfigName="PredictionEvaluationInstrumentedTest">
+        <option name="selectionMode" value="DROPDOWN" />
+      </SelectionState>
     </selectionStates>
   </component>
 </project>

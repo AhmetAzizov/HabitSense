@@ -1,0 +1,210 @@
+package com.azizov.habitsense
+
+import android.content.Context
+import android.util.Log
+import androidx.room.Room
+import androidx.test.core.app.ApplicationProvider
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import com.azizov.habitsense.data.local.HabitSenseDatabase
+import com.azizov.habitsense.data.repository.DailyDataRepository
+import com.azizov.habitsense.data.synthetic.SyntheticDataConfig
+import com.azizov.habitsense.data.synthetic.SyntheticDataGenerator
+import com.azizov.habitsense.data.synthetic.SyntheticDataProfile
+import com.azizov.habitsense.domain.ai.baseline.MovingAverageHabitPredictor
+import com.azizov.habitsense.domain.ai.complex.TfliteHabitPredictor
+import com.azizov.habitsense.domain.ai.evaluation.HabitPredictionEvaluator
+import com.azizov.habitsense.domain.ai.evaluation.HistoricalRateHabitPredictor
+import com.azizov.habitsense.domain.ai.evaluation.MetricSummaries
+import com.azizov.habitsense.domain.ai.evaluation.PredictorEvaluation
+import java.util.Locale
+import kotlinx.coroutines.runBlocking
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Before
+import org.junit.Test
+import org.junit.runner.RunWith
+
+@RunWith(AndroidJUnit4::class)
+class PredictionEvaluationInstrumentedTest {
+    private lateinit var context: Context
+    private lateinit var database: HabitSenseDatabase
+    private lateinit var dailyDataRepository: DailyDataRepository
+    private lateinit var syntheticDataGenerator: SyntheticDataGenerator
+
+    @Before
+    fun setUp() {
+        context = ApplicationProvider.getApplicationContext()
+        database = Room.inMemoryDatabaseBuilder(context, HabitSenseDatabase::class.java)
+            .allowMainThreadQueries()
+            .build()
+        dailyDataRepository = DailyDataRepository(
+            habitDao = database.habitDao(),
+            habitLogDao = database.habitLogDao(),
+            moodLogDao = database.moodLogDao(),
+            expenseLogDao = database.expenseLogDao()
+        )
+        syntheticDataGenerator = SyntheticDataGenerator(
+            habitDao = database.habitDao(),
+            habitLogDao = database.habitLogDao(),
+            moodLogDao = database.moodLogDao(),
+            expenseLogDao = database.expenseLogDao()
+        )
+    }
+
+    @After
+    fun tearDown() {
+        database.close()
+    }
+
+    @Test
+    fun multiSeedPredictionTable_logsBeforeRetrainReference() = runBlocking {
+        val seeds = 101L..110L
+        val evaluationStart = "2026-01-08"
+        val startDate = "2026-01-01"
+        val endDate = "2026-12-31"
+
+        val historicalPredictor = HistoricalRateHabitPredictor()
+        val movingAverage = MovingAverageHabitPredictor()
+        val tflite = TfliteHabitPredictor(context)
+        assertTrue(tflite.isModelLoaded)
+
+        val evaluator = HabitPredictionEvaluator()
+        val perSeedResults = mutableMapOf<Long, List<PredictorEvaluation>>()
+
+        try {
+            seeds.forEach { seed ->
+                syntheticDataGenerator.generate(
+                    SyntheticDataConfig(
+                        seed = seed,
+                        startDate = startDate,
+                        endDate = endDate,
+                        profile = SyntheticDataProfile.ENRICHED,
+                        clearExistingData = true
+                    )
+                )
+                val habitIds = dailyDataRepository.getHabitIds()
+                val dailyRange = dailyDataRepository.buildDailyDataRange(startDate, endDate)
+                val results = evaluator.evaluate(
+                    predictors = listOf(historicalPredictor, movingAverage, tflite),
+                    dailyDataAscending = dailyRange,
+                    habitIds = habitIds,
+                    evaluationStartDate = evaluationStart
+                )
+                perSeedResults[seed] = results
+                logPerSeedRow(seed, results)
+                assertStructural(results)
+            }
+
+            logSummaryTable(perSeedResults)
+        } finally {
+            tflite.close()
+        }
+    }
+
+    private fun assertStructural(results: List<PredictorEvaluation>) {
+        val sampleCounts = results.map { it.metrics.sampleCount }.distinct()
+        assertEquals(1, sampleCounts.size)
+        assertTrue(sampleCounts.single() >= 100)
+
+        results.forEach { evaluation ->
+            val metrics = evaluation.metrics
+            assertTrue(metrics.sampleCount > 0)
+            assertTrue(metrics.baseRate in 0f..1f)
+            assertTrue(metrics.accuracy in 0f..1f)
+            assertTrue(metrics.balancedAccuracy in 0f..1f)
+            assertTrue(metrics.brier in 0f..1f)
+            assertTrue(metrics.predictedCompleteShare in 0f..1f)
+            metrics.auc?.let { auc -> assertTrue(auc in 0f..1f) }
+            assertEquals(0, evaluation.fallbackDays)
+        }
+    }
+
+    private fun logPerSeedRow(seed: Long, results: List<PredictorEvaluation>) {
+        results.forEach { evaluation ->
+            val metrics = evaluation.metrics
+            val aucLabel = metrics.auc?.let { format(it) } ?: "n/a"
+            Log.i(
+                TAG,
+                "seed=$seed ${evaluation.strategyName} n=${metrics.sampleCount} base=${format(metrics.baseRate)} " +
+                    "acc=${format(metrics.accuracy)} balAcc=${format(metrics.balancedAccuracy)} auc=$aucLabel " +
+                    "brier=${format(metrics.brier)} pComplete=${format(metrics.predictedCompleteShare)} " +
+                    "fallbackDays=${evaluation.fallbackDays}"
+            )
+        }
+    }
+
+    private fun logSummaryTable(perSeedResults: Map<Long, List<PredictorEvaluation>>) {
+        val strategyOrder = listOf("HistoricalRate", "MovingAverage", "TfliteHabitPredictor")
+
+        Log.i(TAG, "=== summary (seeds 101-110, eval from 2026-01-08) ===")
+        strategyOrder.forEach { strategyName ->
+            val evaluations = perSeedResults.values.flatten().filter { it.strategyName == strategyName }
+            val baseRates = evaluations.map { it.metrics.baseRate }
+            val accuracies = evaluations.map { it.metrics.accuracy }
+            val balanced = evaluations.map { it.metrics.balancedAccuracy }
+            val aucs = evaluations.mapNotNull { it.metrics.auc }
+            val briers = evaluations.map { it.metrics.brier }
+            val completeShare = evaluations.map { it.metrics.predictedCompleteShare }
+
+            val baseSummary = MetricSummaries.summarize(baseRates)
+            val accSummary = MetricSummaries.summarize(accuracies)
+            val balSummary = MetricSummaries.summarize(balanced)
+            val brierSummary = MetricSummaries.summarize(briers)
+            val completeSummary = MetricSummaries.summarize(completeShare)
+
+            val aucSummary = if (aucs.isNotEmpty()) MetricSummaries.summarize(aucs) else null
+
+            Log.i(
+                TAG,
+                "$strategyName | acc mean=${format(accSummary.mean)} sd=${format(accSummary.stdDev)} | " +
+                    "balAcc mean=${format(balSummary.mean)} sd=${format(balSummary.stdDev)} | " +
+                    (aucSummary?.let {
+                        "auc mean=${format(it.mean)} sd=${format(it.stdDev)} | "
+                    } ?: "") +
+                    "brier mean=${format(brierSummary.mean)} sd=${format(brierSummary.stdDev)} | " +
+                    "pComplete mean=${format(completeSummary.mean)} | baseRate mean=${format(baseSummary.mean)}"
+            )
+        }
+
+        logSeedWins(perSeedResults, first = "TfliteHabitPredictor", second = "MovingAverage")
+        logSeedWins(perSeedResults, first = "TfliteHabitPredictor", second = "HistoricalRate")
+    }
+
+    private fun logSeedWins(
+        perSeedResults: Map<Long, List<PredictorEvaluation>>,
+        first: String,
+        second: String
+    ) {
+        fun metricsOf(name: String) = perSeedResults.values.map { results ->
+            results.first { it.strategyName == name }.metrics
+        }
+        val a = metricsOf(first)
+        val b = metricsOf(second)
+        val seedCount = a.size
+        val balancedWins = MetricSummaries.seedsWhereFirstBeatsSecond(
+            a.map { it.balancedAccuracy },
+            b.map { it.balancedAccuracy }
+        )
+        val aucA = a.mapNotNull { it.auc }
+        val aucB = b.mapNotNull { it.auc }
+        val aucWins = if (aucA.size == seedCount && aucB.size == seedCount) {
+            "${MetricSummaries.seedsWhereFirstBeatsSecond(aucA, aucB)}/$seedCount"
+        } else {
+            "n/a"
+        }
+        // Brier is an error, so lower is better.
+        val brierWins = MetricSummaries.seedsWhereFirstBeatsSecond(b.map { it.brier }, a.map { it.brier })
+        Log.i(
+            TAG,
+            "$first better than $second in seeds: balAcc=$balancedWins/$seedCount auc=$aucWins " +
+                "brier=$brierWins/$seedCount"
+        )
+    }
+
+    private fun format(value: Float): String = String.format(Locale.US, "%.4f", value)
+
+    private companion object {
+        private const val TAG = "HabitSenseEval"
+    }
+}
