@@ -78,7 +78,7 @@ Complex implementations:
 Switching:
 - `StrategyFactory` + `StrategyMode.BASELINE|COMPLEX`
 
-Performance tracking:
+Performance tracking (`domain/ai/experiment/`):
 - `PerformanceProbe` captures execution time/memory
 - `StrategyExecutor.executeAndLog(..., featureSchemaVersion, ...)` persists runs in `ExperimentRunEntity`; pass the schema version that matches the run (e.g. `HabitPredictionFeatureSchema.VERSION` for TFLite prediction)
 

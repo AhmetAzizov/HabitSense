@@ -44,6 +44,7 @@ class TfliteHabitPredictor(
             return fallbackMovingAverage(trailing, targetDateString, habitIds)
         }
 
+        val fallbackHabitIds = mutableListOf<Long>()
         val predictions = habitIds.map { habitId ->
             val probability = runCatching {
                 val input = arrayOf(featureBuilder.build(trailing, habitId))
@@ -51,6 +52,7 @@ class TfliteHabitPredictor(
                 model.run(input, output)
                 output[0][0].coerceIn(0f, 1f)
             }.getOrElse {
+                fallbackHabitIds += habitId
                 fallbackProbability(trailing, habitId)
             }
             HabitPrediction(
@@ -64,7 +66,8 @@ class TfliteHabitPredictor(
             targetDateString = targetDateString,
             predictions = predictions,
             strategyName = strategyName,
-            strategyVersion = strategyVersion
+            strategyVersion = strategyVersion,
+            fallbackHabitIds = fallbackHabitIds
         )
     }
 
@@ -85,7 +88,8 @@ class TfliteHabitPredictor(
             targetDateString = targetDateString,
             predictions = predictions,
             strategyName = "$strategyName(Fallback)",
-            strategyVersion = strategyVersion
+            strategyVersion = strategyVersion,
+            fallbackHabitIds = habitIds
         )
     }
 

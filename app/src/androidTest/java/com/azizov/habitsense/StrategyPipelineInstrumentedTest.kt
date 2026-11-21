@@ -12,9 +12,13 @@ import com.azizov.habitsense.data.repository.HabitPredictionDatasetRepository
 import com.azizov.habitsense.data.synthetic.SyntheticDataConfig
 import com.azizov.habitsense.data.synthetic.SyntheticDataProfile
 import com.azizov.habitsense.data.synthetic.SyntheticDataGenerator
-import com.azizov.habitsense.domain.ai.StrategyExecutor
+import com.azizov.habitsense.data.platform.AndroidMemorySampler
 import com.azizov.habitsense.domain.ai.StrategyFactory
 import com.azizov.habitsense.domain.ai.StrategyMode
+import com.azizov.habitsense.domain.ai.experiment.ExperimentContext
+import com.azizov.habitsense.domain.ai.experiment.PerformanceProbe
+import com.azizov.habitsense.domain.ai.experiment.StrategyExecutor
+import com.azizov.habitsense.domain.ai.experiment.StrategyTask
 import com.azizov.habitsense.domain.ai.baseline.HeuristicDayClusterer
 import com.azizov.habitsense.domain.ai.complex.TfliteHabitPredictor
 import com.azizov.habitsense.domain.ai.dataset.HabitPredictionDatasetBuilder
@@ -160,22 +164,67 @@ class StrategyPipelineInstrumentedTest {
         val predictor = strategyFactory.habitPredictor(StrategyMode.COMPLEX) as TfliteHabitPredictor
 
         val runsBefore = database.experimentRunDao().getAll().size
-        val execution = strategyExecutor.executeAndLog(
+        val context = ExperimentContext(
+            task = StrategyTask.HABIT_PREDICTION,
             strategyName = predictor.strategyName,
             strategyVersion = predictor.strategyVersion,
+            mode = StrategyMode.COMPLEX,
             featureSchemaVersion = HabitPredictionFeatureSchema.VERSION,
             inputStartDate = startDate,
-            inputEndDate = endDate,
+            inputEndDate = history.last().dateString,
+            inputDayCount = history.size,
+            habitCount = habitIds.size,
             parameters = mapOf("mode" to StrategyMode.COMPLEX.name)
-        ) {
+        )
+        val execution = strategyExecutor.executeAndLog(context) {
             predictor.predict(history, targetDate, habitIds)
         }
 
         assertEquals(runsBefore + 1, database.experimentRunDao().getAll().size)
-        assertTrue(execution.metrics.executionTimeMs >= 0)
+        assertTrue(execution.metrics.executionTimeNs > 0)
         val logged = database.experimentRunDao().getByStrategy(predictor.strategyName).first()
+        assertEquals(StrategyTask.HABIT_PREDICTION.name, logged.taskType)
+        assertEquals(StrategyMode.COMPLEX.name, logged.strategyMode)
+        assertEquals(predictor.strategyName, logged.resolvedStrategyName)
+        assertFalse(logged.fallbackUsed)
+        assertEquals(history.size, logged.inputDayCount)
+        assertEquals(habitIds.size, logged.habitCount)
+        assertNull(logged.nativeHeapDeltaKb)
+        assertEquals(execution.runId, logged.id)
         assertEquals(startDate, logged.inputStartDate)
-        assertEquals(endDate, logged.inputEndDate)
+        assertEquals(DateStringUtils.minusDays(endDate, 1), logged.inputEndDate)
+        predictor.close()
+    }
+
+    @Test
+    fun strategyExecutor_androidSampler_reportsNativeHeapDelta() = runBlocking {
+        seedShortEnrichedDataset()
+        val habitIds = dailyDataRepository.getHabitIds()
+        val history = dailyDataRepository.buildDailyDataRange(
+            "2026-01-01",
+            DateStringUtils.minusDays("2026-03-31", 1)
+        )
+        val predictor = strategyFactory.habitPredictor(StrategyMode.COMPLEX) as TfliteHabitPredictor
+        val androidExecutor = StrategyExecutor(
+            database.experimentRunDao(),
+            PerformanceProbe(AndroidMemorySampler)
+        )
+        val context = ExperimentContext(
+            task = StrategyTask.HABIT_PREDICTION,
+            strategyName = predictor.strategyName,
+            strategyVersion = predictor.strategyVersion,
+            mode = StrategyMode.COMPLEX,
+            featureSchemaVersion = HabitPredictionFeatureSchema.VERSION,
+            inputStartDate = "2026-01-01",
+            inputEndDate = history.last().dateString,
+            inputDayCount = history.size,
+            habitCount = habitIds.size
+        )
+        androidExecutor.executeAndLog(context) {
+            predictor.predict(history, "2026-03-31", habitIds)
+        }
+        val logged = database.experimentRunDao().getAll().first()
+        assertNotNull(logged.nativeHeapDeltaKb)
         predictor.close()
     }
 

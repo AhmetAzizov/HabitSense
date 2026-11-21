@@ -112,6 +112,43 @@ class HabitPredictionEvaluatorTest {
     }
 
     @Test
+    fun fallbackDays_countWhenFallbackHabitIdsNonEmpty_butNameUnchanged() {
+        val timeline = listOf(
+            day("2026-07-01", mapOf(1L to true)),
+            day("2026-07-02", mapOf(1L to false))
+        )
+        var callIndex = 0
+        val partialFallback = object : HabitPredictor {
+            override val strategyName: String = "Primary"
+            override val strategyVersion: String = "1.0"
+            override fun predict(
+                history: List<DailyData>,
+                targetDateString: String,
+                habitIds: List<Long>
+            ): HabitPredictionInsight {
+                val withFallback = callIndex == 1
+                callIndex++
+                return HabitPredictionInsight(
+                    targetDateString = targetDateString,
+                    predictions = habitIds.map { HabitPrediction(it, 0.5f, false) },
+                    strategyName = strategyName,
+                    strategyVersion = strategyVersion,
+                    fallbackHabitIds = if (withFallback) listOf(1L) else emptyList()
+                )
+            }
+        }
+
+        val result = HabitPredictionEvaluator().evaluate(
+            predictors = listOf(partialFallback),
+            dailyDataAscending = timeline,
+            habitIds = listOf(1L),
+            evaluationStartDate = "2026-07-01"
+        ).single()
+
+        assertEquals(1, result.fallbackDays)
+    }
+
+    @Test
     fun fallbackDays_countWhenInsightStrategyNameDiffers() {
         val timeline = listOf(
             day("2026-07-01", mapOf(1L to true)),

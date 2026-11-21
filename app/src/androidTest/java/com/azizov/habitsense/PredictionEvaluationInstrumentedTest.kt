@@ -5,21 +5,33 @@ import android.util.Log
 import androidx.room.Room
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import com.azizov.habitsense.data.export.ExperimentRunCsvExporter
 import com.azizov.habitsense.data.local.HabitSenseDatabase
+import com.azizov.habitsense.data.platform.AndroidMemorySampler
 import com.azizov.habitsense.data.repository.DailyDataRepository
 import com.azizov.habitsense.data.synthetic.SyntheticDataConfig
 import com.azizov.habitsense.data.synthetic.SyntheticDataGenerator
 import com.azizov.habitsense.data.synthetic.SyntheticDataProfile
+import com.azizov.habitsense.domain.ai.HabitPredictor
+import com.azizov.habitsense.domain.ai.StrategyMode
+import com.azizov.habitsense.domain.ai.experiment.ExperimentContext
+import com.azizov.habitsense.domain.ai.experiment.PerformanceProbe
+import com.azizov.habitsense.domain.ai.experiment.StrategyExecutor
+import com.azizov.habitsense.domain.ai.experiment.StrategyTask
 import com.azizov.habitsense.domain.ai.baseline.MovingAverageHabitPredictor
 import com.azizov.habitsense.domain.ai.complex.TfliteHabitPredictor
 import com.azizov.habitsense.domain.ai.evaluation.HabitPredictionEvaluator
 import com.azizov.habitsense.domain.ai.evaluation.HistoricalRateHabitPredictor
 import com.azizov.habitsense.domain.ai.evaluation.MetricSummaries
 import com.azizov.habitsense.domain.ai.evaluation.PredictorEvaluation
+import com.azizov.habitsense.domain.ai.evaluation.toQualityMetrics
+import com.azizov.habitsense.domain.model.HabitPredictionFeatureSchema
 import java.util.Locale
 import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
@@ -31,6 +43,7 @@ class PredictionEvaluationInstrumentedTest {
     private lateinit var database: HabitSenseDatabase
     private lateinit var dailyDataRepository: DailyDataRepository
     private lateinit var syntheticDataGenerator: SyntheticDataGenerator
+    private lateinit var strategyExecutor: StrategyExecutor
 
     @Before
     fun setUp() {
@@ -49,6 +62,10 @@ class PredictionEvaluationInstrumentedTest {
             habitLogDao = database.habitLogDao(),
             moodLogDao = database.moodLogDao(),
             expenseLogDao = database.expenseLogDao()
+        )
+        strategyExecutor = StrategyExecutor(
+            database.experimentRunDao(),
+            PerformanceProbe(AndroidMemorySampler)
         )
     }
 
@@ -94,12 +111,133 @@ class PredictionEvaluationInstrumentedTest {
                 perSeedResults[seed] = results
                 logPerSeedRow(seed, results)
                 assertStructural(results)
+
+                val history = dailyRange.dropLast(1)
+                val targetDate = dailyRange.last().dateString
+                predictorSpecs(
+                    historicalPredictor,
+                    movingAverage,
+                    tflite
+                ).forEach { spec ->
+                    repeat(5) {
+                        spec.predictor.predict(history, targetDate, habitIds)
+                    }
+                    repeat(20) {
+                        strategyExecutor.executeAndLog(
+                            ExperimentContext(
+                                task = StrategyTask.HABIT_PREDICTION,
+                                strategyName = spec.predictor.strategyName,
+                                strategyVersion = spec.predictor.strategyVersion,
+                                mode = spec.mode,
+                                featureSchemaVersion = spec.featureSchemaVersion,
+                                inputStartDate = startDate,
+                                inputEndDate = history.last().dateString,
+                                inputDayCount = history.size,
+                                habitCount = habitIds.size,
+                                runLabel = "latency-seed-$seed"
+                            )
+                        ) {
+                            spec.predictor.predict(history, targetDate, habitIds)
+                        }
+                    }
+                    strategyExecutor.executeAndLog(
+                        ExperimentContext(
+                            task = StrategyTask.HABIT_PREDICTION,
+                            strategyName = spec.predictor.strategyName,
+                            strategyVersion = spec.predictor.strategyVersion,
+                            mode = spec.mode,
+                            featureSchemaVersion = spec.featureSchemaVersion,
+                            inputStartDate = startDate,
+                            inputEndDate = endDate,
+                            inputDayCount = dailyRange.size,
+                            habitCount = habitIds.size,
+                            runLabel = "eval-seed-$seed"
+                        ),
+                        qualityOf = { it.metrics.toQualityMetrics() }
+                    ) {
+                        evaluator.evaluate(
+                            predictors = listOf(spec.predictor),
+                            dailyDataAscending = dailyRange,
+                            habitIds = habitIds,
+                            evaluationStartDate = evaluationStart
+                        ).single()
+                    }
+                }
             }
 
             logSummaryTable(perSeedResults)
+            assertExperimentRunsLogged()
+            exportExperimentRunsCsv()
         } finally {
             tflite.close()
         }
+    }
+
+    private data class PredictorSpec(
+        val predictor: HabitPredictor,
+        val mode: StrategyMode?,
+        val featureSchemaVersion: Int
+    )
+
+    private fun predictorSpecs(
+        historical: HistoricalRateHabitPredictor,
+        movingAverage: MovingAverageHabitPredictor,
+        tflite: TfliteHabitPredictor
+    ) = listOf(
+        PredictorSpec(historical, null, 0),
+        PredictorSpec(movingAverage, StrategyMode.BASELINE, 0),
+        PredictorSpec(tflite, StrategyMode.COMPLEX, HabitPredictionFeatureSchema.VERSION)
+    )
+
+    private suspend fun assertExperimentRunsLogged() {
+        val rows = database.experimentRunDao().getByTask(StrategyTask.HABIT_PREDICTION.name)
+        assertEquals(630, rows.size)
+        rows.forEach { row ->
+            assertFalse(row.fallbackUsed)
+            assertTrue(row.executionTimeNs > 0)
+        }
+        rows.filter { it.runLabel?.startsWith("eval-seed-") == true }.forEach { row ->
+            assertNotNull(row.qualityMetricsJson)
+        }
+        logLatencySummaries(rows)
+    }
+
+    private fun logLatencySummaries(rows: List<com.azizov.habitsense.data.local.entity.ExperimentRunEntity>) {
+        val latencyRows = rows.filter { it.runLabel?.startsWith("latency-seed-") == true }
+        listOf("HistoricalRate", "MovingAverage", "TfliteHabitPredictor").forEach { strategyName ->
+            val strategyRows = latencyRows.filter { it.strategyName == strategyName }
+            val times = strategyRows.map { it.executionTimeNs }
+            val usedHeap = strategyRows.map { it.usedHeapDeltaKb }
+            val nativeHeap = strategyRows.mapNotNull { it.nativeHeapDeltaKb }
+            Log.i(
+                TAG,
+                "$strategyName latency | p50Ns=${medianLong(times)} p90Ns=${percentile90Long(times)} | " +
+                    "medianUsedHeapKb=${medianLong(usedHeap)} medianNativeHeapKb=${medianLong(nativeHeap)}"
+            )
+        }
+    }
+
+    private suspend fun exportExperimentRunsCsv() {
+        val outputDir = context.getExternalFilesDir("experiment_exports")
+            ?: error("getExternalFilesDir returned null")
+        val file = ExperimentRunCsvExporter().export(
+            database.experimentRunDao().getAllChronological(),
+            outputDir
+        )
+        Log.i(TAG, "experiment runs CSV: ${file.absolutePath}")
+    }
+
+    private fun medianLong(values: List<Long>): Long {
+        if (values.isEmpty()) return 0L
+        val sorted = values.sorted()
+        return sorted[sorted.size / 2]
+    }
+
+    private fun percentile90Long(values: List<Long>): Long {
+        if (values.isEmpty()) return 0L
+        val sorted = values.sorted()
+        val index = ((sorted.size - 1) * 0.9).toInt()
+        return sorted[index]
     }
 
     private fun assertStructural(results: List<PredictorEvaluation>) {

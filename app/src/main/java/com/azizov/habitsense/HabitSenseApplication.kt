@@ -6,8 +6,10 @@ import com.azizov.habitsense.data.local.HabitSenseDatabase
 import com.azizov.habitsense.data.repository.DailyDataRepository
 import com.azizov.habitsense.data.repository.HabitPredictionDatasetRepository
 import com.azizov.habitsense.data.synthetic.SyntheticDataGenerator
-import com.azizov.habitsense.domain.ai.StrategyExecutor
+import com.azizov.habitsense.data.platform.AndroidMemorySampler
 import com.azizov.habitsense.domain.ai.StrategyFactory
+import com.azizov.habitsense.domain.ai.experiment.PerformanceProbe
+import com.azizov.habitsense.domain.ai.experiment.StrategyExecutor
 
 class HabitSenseApplication : Application() {
     lateinit var database: HabitSenseDatabase
@@ -44,7 +46,10 @@ class HabitSenseApplication : Application() {
             expenseLogDao = database.expenseLogDao()
         )
         strategyFactory = StrategyFactory(this)
-        strategyExecutor = StrategyExecutor(database.experimentRunDao())
+        strategyExecutor = StrategyExecutor(
+            database.experimentRunDao(),
+            PerformanceProbe(AndroidMemorySampler)
+        )
         habitPredictionDatasetRepository = HabitPredictionDatasetRepository(dailyDataRepository)
     }
 }

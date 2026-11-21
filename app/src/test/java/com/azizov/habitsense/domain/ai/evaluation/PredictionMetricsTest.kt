@@ -2,6 +2,7 @@ package com.azizov.habitsense.domain.ai.evaluation
 
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class PredictionMetricsTest {
@@ -82,6 +83,36 @@ class PredictionMetricsTest {
         val metrics = PredictionMetrics.compute(samples)
         val expected = ((0.8f - 1f) * (0.8f - 1f) + (0.6f - 0f) * (0.6f - 0f)) / 2f
         assertEquals(expected, metrics.brier, 0.0001f)
+    }
+
+    @Test
+    fun toQualityMetrics_containsExpectedKeys_omitsNullAuc() {
+        val withAuc = PredictionMetricsResult(
+            sampleCount = 10,
+            baseRate = 0.5f,
+            accuracy = 0.6f,
+            balancedAccuracy = 0.55f,
+            auc = 0.7f,
+            brier = 0.2f,
+            predictedCompleteShare = 0.4f
+        )
+        val keys = withAuc.toQualityMetrics().keys
+        assertEquals(
+            setOf(
+                "sampleCount",
+                "baseRate",
+                "accuracy",
+                "balancedAccuracy",
+                "auc",
+                "brier",
+                "predictedCompleteShare"
+            ),
+            keys
+        )
+
+        val noAuc = withAuc.copy(auc = null)
+        assertEquals(6, noAuc.toQualityMetrics().size)
+        assertTrue(!noAuc.toQualityMetrics().containsKey("auc"))
     }
 
     @Test

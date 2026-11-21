@@ -52,7 +52,7 @@ Feature vectors come from **method-specific builders** (`HabitPredictionFeatureB
 4. **Cluster:** `dayClusterer.cluster(dailyRange, habitIds)` (clusterers use fixed daily features; `habitIds` is for API consistency).
 5. **Correlate:** `correlationAnalyzer.analyze(dailyRange, habitIds)` (inactive days skipped via `completionFor`).
 
-**Experiment logging:** wrap a strategy call in `StrategyExecutor.executeAndLog(..., featureSchemaVersion = …)` — use `HabitPredictionFeatureSchema.VERSION` for TFLite prediction runs, or the schema that matches the task.
+**Experiment logging** (`domain/ai/experiment/`): wrap a strategy call in `StrategyExecutor.executeAndLog(ExperimentContext(...), qualityOf = { … }) { … }`. Build `ExperimentContext` with `StrategyTask`, `StrategyMode` (or `null` for reference predictors), `featureSchemaVersion` (`HabitPredictionFeatureSchema.VERSION` for TFLite, `0` for baselines), date range, `inputDayCount`, `habitCount`, and optional `runLabel` for grouped exports.
 
 ## Training vs on-device
 
@@ -84,7 +84,24 @@ adb logcat -d -s HabitSenseEval
 
 `PredictionEvaluationInstrumentedTest` seeds Room with ENRICHED data (seeds 101–110), evaluates HistoricalRate / MovingAverage / TFLite from `2026-01-08`, and logs per-seed rows plus a summary. This is the **before-retrain reference** until step 3 replaces `habit_predictor.tflite`.
 
-`StrategyExecutor` still records **runtime and memory** per run; the harness records **prediction quality**. They complement each other.
+The same test also writes **experiment_runs** rows:
+
+| `runLabel` | Meaning |
+|------------|--------|
+| `latency-seed-*` | 20 timed single-day predictions per predictor (nanoseconds + heap deltas; compare latency across predictors) |
+| `eval-seed-*` | One full walk-forward eval per predictor with `qualityMetricsJson` from `toQualityMetrics()` |
+
+Room **resets destructively** when the DB schema version bumps (currently v2). Re-seed the phone with **Seed DB & export dataset** in `MainActivity`, then re-run instrumented tests to regenerate rows.
+
+`connectedDebugAndroidTest` uninstalls the app afterwards, which deletes the export. To keep the CSV, run the test with `am instrument` and then pull:
+
+```bash
+./gradlew :app:installDebug :app:installDebugAndroidTest
+adb shell am instrument -w -e class com.azizov.habitsense.PredictionEvaluationInstrumentedTest com.azizov.habitsense.test/androidx.test.runner.AndroidJUnitRunner
+adb pull /sdcard/Android/data/com.azizov.habitsense/files/experiment_exports/experiment_runs.csv ~/Downloads/
+```
+
+`StrategyExecutor` records **runtime and memory** per run; the harness records **prediction quality**. They complement each other.
 
 ## What androidTest proves today
 

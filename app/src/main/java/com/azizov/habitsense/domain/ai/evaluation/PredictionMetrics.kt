@@ -7,6 +7,16 @@ data class PredictionSample(
     val probability: Float
 )
 
+fun PredictionMetricsResult.toQualityMetrics(): Map<String, Double> = buildMap {
+    put("sampleCount", sampleCount.toDouble())
+    put("baseRate", baseRate.toDouble())
+    put("accuracy", accuracy.toDouble())
+    put("balancedAccuracy", balancedAccuracy.toDouble())
+    auc?.let { put("auc", it.toDouble()) }
+    put("brier", brier.toDouble())
+    put("predictedCompleteShare", predictedCompleteShare.toDouble())
+}
+
 data class PredictionMetricsResult(
     val sampleCount: Int,
     val baseRate: Float,

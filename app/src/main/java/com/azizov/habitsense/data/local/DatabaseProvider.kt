@@ -13,7 +13,9 @@ object DatabaseProvider {
                 context.applicationContext,
                 HabitSenseDatabase::class.java,
                 "habitsense.db"
-            ).build().also { instance = it }
+            )
+                .fallbackToDestructiveMigration(dropAllTables = true)
+                .build().also { instance = it }
         }
     }
 }

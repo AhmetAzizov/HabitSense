@@ -10,7 +10,8 @@ data class HabitPredictionInsight(
     val targetDateString: String,
     val predictions: List<HabitPrediction>,
     val strategyName: String,
-    val strategyVersion: String
+    val strategyVersion: String,
+    val fallbackHabitIds: List<Long> = emptyList()
 )
 
 data class DayClusterAssignment(
@@ -50,11 +51,13 @@ data class CorrelationInsight(
 )
 
 data class PerformanceMetrics(
-    val executionTimeMs: Long,
-    val memoryDeltaKb: Long
+    val executionTimeNs: Long,
+    val usedHeapDeltaKb: Long,
+    val nativeHeapDeltaKb: Long?
 )
 
 data class StrategyExecutionResult<T>(
     val result: T,
-    val metrics: PerformanceMetrics
+    val metrics: PerformanceMetrics,
+    val runId: Long
 )

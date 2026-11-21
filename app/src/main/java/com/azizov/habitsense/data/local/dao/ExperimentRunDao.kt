@@ -19,4 +19,16 @@ interface ExperimentRunDao {
 
     @Query("SELECT * FROM experiment_runs WHERE strategyName = :strategyName ORDER BY timestamp DESC")
     suspend fun getByStrategy(strategyName: String): List<ExperimentRunEntity>
+
+    @Query("SELECT * FROM experiment_runs WHERE taskType = :taskType ORDER BY timestamp ASC, id ASC")
+    suspend fun getByTask(taskType: String): List<ExperimentRunEntity>
+
+    @Query("SELECT * FROM experiment_runs WHERE runLabel = :runLabel ORDER BY id ASC")
+    suspend fun getByRunLabel(runLabel: String): List<ExperimentRunEntity>
+
+    @Query("SELECT * FROM experiment_runs ORDER BY id ASC")
+    suspend fun getAllChronological(): List<ExperimentRunEntity>
+
+    @Query("DELETE FROM experiment_runs")
+    suspend fun deleteAll()
 }

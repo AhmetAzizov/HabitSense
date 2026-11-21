@@ -30,7 +30,7 @@ class HabitPredictionEvaluator {
                 val history = dailyDataAscending.filter { it.dateString < targetDay.dateString }
                 predictors.forEach { predictor ->
                     val insight = predictor.predict(history, targetDay.dateString, habitIds)
-                    if (insight.strategyName != predictor.strategyName) {
+                    if (insight.strategyName != predictor.strategyName || insight.fallbackHabitIds.isNotEmpty()) {
                         fallbackDays[predictor] = fallbackDays.getValue(predictor) + 1
                     }
                     val probabilityByHabit = insight.predictions.associateBy(

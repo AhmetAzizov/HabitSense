@@ -21,7 +21,7 @@ import com.azizov.habitsense.data.local.entity.MoodLogEntity
         ExpenseLogEntity::class,
         ExperimentRunEntity::class
     ],
-    version = 1,
+    version = 2,
     exportSchema = false
 )
 abstract class HabitSenseDatabase : RoomDatabase() {
