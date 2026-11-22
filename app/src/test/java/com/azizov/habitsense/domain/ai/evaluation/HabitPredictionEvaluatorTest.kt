@@ -182,6 +182,38 @@ class HabitPredictionEvaluatorTest {
     }
 
     @Test
+    fun thresholdMetrics_usePredictedComplete_fromPredictor() {
+        val timeline = listOf(
+            day("2026-07-01", mapOf(1L to true)),
+            day("2026-07-02", mapOf(1L to true))
+        )
+        val lowThreshold = object : HabitPredictor {
+            override val strategyName: String = "LowThreshold"
+            override val strategyVersion: String = "1.0"
+            override fun predict(
+                history: List<DailyData>,
+                targetDateString: String,
+                habitIds: List<Long>
+            ) = HabitPredictionInsight(
+                targetDateString = targetDateString,
+                predictions = habitIds.map { HabitPrediction(it, 0.3f, true) },
+                strategyName = strategyName,
+                strategyVersion = strategyVersion
+            )
+        }
+
+        val metrics = HabitPredictionEvaluator().evaluate(
+            predictors = listOf(lowThreshold),
+            dailyDataAscending = timeline,
+            habitIds = listOf(1L),
+            evaluationStartDate = "2026-07-01"
+        ).single().metrics
+
+        assertEquals(1f, metrics.predictedCompleteShare, 0.0001f)
+        assertEquals(1f, metrics.accuracy, 0.0001f)
+    }
+
+    @Test
     fun historicalRate_ignoresDaysBeforeHabitExisted() {
         val predictor = HistoricalRateHabitPredictor()
         val history = listOf(

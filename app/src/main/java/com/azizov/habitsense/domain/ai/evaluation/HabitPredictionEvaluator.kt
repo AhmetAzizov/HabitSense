@@ -33,18 +33,16 @@ class HabitPredictionEvaluator {
                     if (insight.strategyName != predictor.strategyName || insight.fallbackHabitIds.isNotEmpty()) {
                         fallbackDays[predictor] = fallbackDays.getValue(predictor) + 1
                     }
-                    val probabilityByHabit = insight.predictions.associateBy(
-                        { it.habitId },
-                        { it.probabilityComplete }
-                    )
+                    val predictionByHabit = insight.predictions.associateBy { it.habitId }
                     habitIds.forEach { habitId ->
                         val actual = targetDay.completionFor(habitId) ?: return@forEach
-                        val probability = requireNotNull(probabilityByHabit[habitId]) {
+                        val prediction = requireNotNull(predictionByHabit[habitId]) {
                             "${predictor.strategyName} returned no prediction for habit $habitId on ${targetDay.dateString}"
                         }
                         samplesByPredictor.getValue(predictor) += PredictionSample(
                             label = actual,
-                            probability = probability
+                            probability = prediction.probabilityComplete,
+                            predicted = prediction.predictedComplete
                         )
                     }
                 }

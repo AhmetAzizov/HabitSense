@@ -108,7 +108,7 @@ adb pull /sdcard/Android/data/com.azizov.habitsense/files/experiment_exports/exp
 | Level | Meaning |
 |-------|--------|
 | **Smoke** | Strategies run; TFLite loads; experiment row inserted. |
-| **Correctness** | Dataset labels match Room; moving average matches hand calculation; heuristic rules match days that satisfy them; multi-day prediction eval beats random guessing on seeded enriched data; a habit created later stays inactive on earlier dates even if a log exists. |
+| **Correctness** | Dataset labels match Room; moving average matches hand calculation; heuristic rules match days that satisfy them; multi-day prediction accuracy is above 0.55 on seeded enriched data (a smoke check only: always predicting "complete" passes it, so quality claims come from `PredictionEvaluationInstrumentedTest`); a habit created later stays inactive on earlier dates even if a log exists. |
 
 androidTest is a **safety net** for pipeline semantics. The only numerical baseline-vs-complex table so far is for habit prediction (`PredictionEvaluationInstrumentedTest` + Logcat `HabitSenseEval`); clustering and correlation have no quality tables yet.
 

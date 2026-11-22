@@ -6,13 +6,31 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class PredictionMetricsTest {
+    private fun sample(label: Boolean, probability: Float) =
+        PredictionSample(label, probability, predicted = probability >= 0.5f)
+
+    @Test
+    fun thresholdMetrics_usePredictorDecision_notProbability() {
+        // A predictor with a 0.3 threshold: 0.4 is "complete", 0.2 is "missed".
+        val samples = listOf(
+            PredictionSample(true, 0.4f, predicted = true),
+            PredictionSample(false, 0.2f, predicted = false)
+        )
+        val metrics = PredictionMetrics.compute(samples)
+        assertEquals(1f, metrics.accuracy, 0.0001f)
+        assertEquals(1f, metrics.balancedAccuracy, 0.0001f)
+        assertEquals(0.5f, metrics.predictedCompleteShare, 0.0001f)
+        val expectedBrier = ((0.4f - 1f) * (0.4f - 1f) + 0.2f * 0.2f) / 2f
+        assertEquals(expectedBrier, metrics.brier, 0.0001f)
+    }
+
     @Test
     fun perfectRanking_givesAucOne() {
         val samples = listOf(
-            PredictionSample(true, 0.9f),
-            PredictionSample(true, 0.8f),
-            PredictionSample(false, 0.2f),
-            PredictionSample(false, 0.1f)
+            sample(true, 0.9f),
+            sample(true, 0.8f),
+            sample(false, 0.2f),
+            sample(false, 0.1f)
         )
         val metrics = PredictionMetrics.compute(samples)
         assertEquals(1f, metrics.auc!!, 0.0001f)
@@ -22,10 +40,10 @@ class PredictionMetricsTest {
     @Test
     fun allTiedScores_giveAucHalf() {
         val samples = listOf(
-            PredictionSample(true, 0.5f),
-            PredictionSample(true, 0.5f),
-            PredictionSample(false, 0.5f),
-            PredictionSample(false, 0.5f)
+            sample(true, 0.5f),
+            sample(true, 0.5f),
+            sample(false, 0.5f),
+            sample(false, 0.5f)
         )
         val metrics = PredictionMetrics.compute(samples)
         assertEquals(0.5f, metrics.auc!!, 0.0001f)
@@ -34,10 +52,10 @@ class PredictionMetricsTest {
     @Test
     fun mixedTies_countTiedPairsAsHalf() {
         val samples = listOf(
-            PredictionSample(true, 0.7f),
-            PredictionSample(true, 0.7f),
-            PredictionSample(false, 0.3f),
-            PredictionSample(false, 0.7f)
+            sample(true, 0.7f),
+            sample(true, 0.7f),
+            sample(false, 0.3f),
+            sample(false, 0.7f)
         )
         // 4 positive-negative pairs: 2 ranked correctly, 2 tied -> (2 + 2 * 0.5) / 4.
         val metrics = PredictionMetrics.compute(samples)
@@ -55,9 +73,9 @@ class PredictionMetricsTest {
     @Test
     fun constantCompleteClassifier_balancedAccuracyIsHalf() {
         val samples = listOf(
-            PredictionSample(true, 0.99f),
-            PredictionSample(true, 0.99f),
-            PredictionSample(false, 0.99f)
+            sample(true, 0.99f),
+            sample(true, 0.99f),
+            sample(false, 0.99f)
         )
         val metrics = PredictionMetrics.compute(samples)
         assertEquals(0.5f, metrics.balancedAccuracy, 0.0001f)
@@ -68,8 +86,8 @@ class PredictionMetricsTest {
     @Test
     fun singleClassLabels_returnNullAuc() {
         val onlyComplete = listOf(
-            PredictionSample(true, 0.2f),
-            PredictionSample(true, 0.9f)
+            sample(true, 0.2f),
+            sample(true, 0.9f)
         )
         assertNull(PredictionMetrics.compute(onlyComplete).auc)
     }
@@ -77,8 +95,8 @@ class PredictionMetricsTest {
     @Test
     fun brier_matchesHandCalculation() {
         val samples = listOf(
-            PredictionSample(true, 0.8f),
-            PredictionSample(false, 0.6f)
+            sample(true, 0.8f),
+            sample(false, 0.6f)
         )
         val metrics = PredictionMetrics.compute(samples)
         val expected = ((0.8f - 1f) * (0.8f - 1f) + (0.6f - 0f) * (0.6f - 0f)) / 2f

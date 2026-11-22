@@ -80,7 +80,8 @@ Switching:
 
 Performance tracking (`domain/ai/experiment/`):
 - `PerformanceProbe` captures execution time/memory
-- `StrategyExecutor.executeAndLog(..., featureSchemaVersion, ...)` persists runs in `ExperimentRunEntity`; pass the schema version that matches the run (e.g. `HabitPredictionFeatureSchema.VERSION` for TFLite prediction)
+- `StrategyExecutor.executeAndLog(ExperimentContext(...), qualityOf) { ... }` persists runs in `ExperimentRunEntity`; set `ExperimentContext.featureSchemaVersion` to the schema that matches the run (e.g. `HabitPredictionFeatureSchema.VERSION` for TFLite prediction, `0` for baselines)
+- Evaluation (`domain/ai/evaluation/`): threshold metrics use each predictor's own `predictedComplete`, so a tuned threshold is scored as the app applies it
 
 ## Planned UI Direction (Not Yet Implemented)
 - Today tab: fast daily input

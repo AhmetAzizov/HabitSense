@@ -4,7 +4,9 @@ import kotlin.math.sqrt
 
 data class PredictionSample(
     val label: Boolean,
-    val probability: Float
+    val probability: Float,
+    /** The predictor's own decision ([com.azizov.habitsense.domain.ai.model.HabitPrediction.predictedComplete]); threshold metrics use this, not [probability]. */
+    val predicted: Boolean
 )
 
 fun PredictionMetricsResult.toQualityMetrics(): Map<String, Double> = buildMap {
@@ -28,8 +30,6 @@ data class PredictionMetricsResult(
 )
 
 object PredictionMetrics {
-    private const val THRESHOLD = 0.5f
-
     fun compute(samples: List<PredictionSample>): PredictionMetricsResult {
         if (samples.isEmpty()) {
             return PredictionMetricsResult(
@@ -45,7 +45,7 @@ object PredictionMetrics {
 
         val labels = samples.map { it.label }
         val probabilities = samples.map { it.probability.coerceIn(0f, 1f) }
-        val predictions = probabilities.map { it >= THRESHOLD }
+        val predictions = samples.map { it.predicted }
 
         val positiveCount = labels.count { it }
         val baseRate = positiveCount.toFloat() / labels.size
