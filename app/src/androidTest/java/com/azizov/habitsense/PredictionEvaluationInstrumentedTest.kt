@@ -5,6 +5,7 @@ import android.util.Log
 import androidx.room.Room
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import com.azizov.habitsense.data.export.DownloadsDatasetExporter
 import com.azizov.habitsense.data.export.ExperimentRunCsvExporter
 import com.azizov.habitsense.data.local.HabitSenseDatabase
 import com.azizov.habitsense.data.platform.AndroidMemorySampler
@@ -26,6 +27,8 @@ import com.azizov.habitsense.domain.ai.evaluation.MetricSummaries
 import com.azizov.habitsense.domain.ai.evaluation.PredictorEvaluation
 import com.azizov.habitsense.domain.ai.evaluation.toQualityMetrics
 import com.azizov.habitsense.domain.model.HabitPredictionFeatureSchema
+import java.text.SimpleDateFormat
+import java.util.Date
 import java.util.Locale
 import kotlinx.coroutines.runBlocking
 import org.junit.After
@@ -220,11 +223,17 @@ class PredictionEvaluationInstrumentedTest {
     private suspend fun exportExperimentRunsCsv() {
         val outputDir = context.getExternalFilesDir("experiment_exports")
             ?: error("getExternalFilesDir returned null")
-        val file = ExperimentRunCsvExporter().export(
-            database.experimentRunDao().getAllChronological(),
-            outputDir
-        )
+        val exporter = ExperimentRunCsvExporter()
+        val runs = database.experimentRunDao().getAllChronological()
+        val file = exporter.export(runs, outputDir)
         Log.i(TAG, "experiment runs CSV: ${file.absolutePath}")
+
+        // A reinstalled app cannot replace a Downloads file it created before, so each run gets a unique name.
+        val stamp = SimpleDateFormat("yyyyMMdd_HHmmss", Locale.US).format(Date())
+        val stampedFile = exporter.export(runs, outputDir, "experiment_runs_$stamp")
+        val copy = DownloadsDatasetExporter(context).copyToDownloads(stampedFile)
+        stampedFile.delete()
+        Log.i(TAG, "experiment runs CSV copied to phone: ${copy.locationLabel}")
     }
 
     private fun medianLong(values: List<Long>): Long {
