@@ -45,8 +45,8 @@ class DailyDataFeatureVectorTest {
         )
 
         val builder = HabitPredictionFeatureBuilder()
-        assertEquals(HabitPredictionFeatureSchema.DIMENSION, builder.build(history, 1L).size)
-        assertEquals(HabitPredictionFeatureSchema.DIMENSION, builder.build(history, 2L).size)
+        assertEquals(HabitPredictionFeatureSchema.DIMENSION, builder.build(history, 1L, "2026-07-03").size)
+        assertEquals(HabitPredictionFeatureSchema.DIMENSION, builder.build(history, 2L, "2026-07-03").size)
     }
 
     @Test

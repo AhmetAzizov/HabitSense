@@ -1,0 +1,106 @@
+{
+  "args": {
+    "csv": "/Users/Ahmet/Downloads/habit_prediction_train.csv",
+    "metadata": null,
+    "output": "/Users/Ahmet/Documents/Android_Studio_Projects/HabitSense/app/src/main/assets/habit_predictor.tflite",
+    "metadata_output": "/Users/Ahmet/Documents/Android_Studio_Projects/HabitSense/app/src/main/assets/habit_predictor_metadata.json",
+    "report": "/Users/Ahmet/Documents/Android_Studio_Projects/HabitSense/tools/reports/habit_predictor_training_report.json",
+    "val_fraction": 0.2,
+    "test_fraction": 0.2,
+    "epochs": 60,
+    "batch_size": 64,
+    "seed": 42,
+    "learning_rate": 0.001
+  },
+  "rows": {
+    "train": 15860,
+    "validation": 5760,
+    "test": 5760
+  },
+  "dates": {
+    "train": [
+      "2026-01-08",
+      "2026-08-09",
+      214
+    ],
+    "validation": [
+      "2026-08-10",
+      "2026-10-20",
+      72
+    ],
+    "test": [
+      "2026-10-21",
+      "2026-12-31",
+      72
+    ]
+  },
+  "baseRate": {
+    "train": 0.8163303732872009,
+    "validation": 0.8182291388511658,
+    "test": 0.8175347447395325
+  },
+  "epochsRun": 16,
+  "bestEpoch": 10,
+  "decisionThreshold": 0.79,
+  "kerasTfliteMaxAbsDiff": 1.7881393432617188e-07,
+  "metrics": {
+    "validation": {
+      "tflite_at_threshold": {
+        "sampleCount": 5760,
+        "baseRate": 0.8182291666666667,
+        "accuracy": 0.6835069444444445,
+        "balancedAccuracy": 0.6594984791806118,
+        "auc": 0.6909321916599234,
+        "brier": 0.13744482483029838,
+        "predictedCompleteShare": 0.6392361111111111
+      },
+      "tflite_at_0.5": {
+        "sampleCount": 5760,
+        "baseRate": 0.8182291666666667,
+        "accuracy": 0.8185763888888888,
+        "balancedAccuracy": 0.5068985559055396,
+        "auc": 0.6909321916599234,
+        "brier": 0.13744482483029838,
+        "predictedCompleteShare": 0.9940972222222222
+      },
+      "moving_average_at_0.5": {
+        "sampleCount": 5760,
+        "baseRate": 0.8182291666666667,
+        "accuracy": 0.7904513888888889,
+        "balancedAccuracy": 0.5450603920023687,
+        "auc": 0.6500879215792609,
+        "brier": 0.15739795785606378,
+        "predictedCompleteShare": 0.9142361111111111
+      }
+    },
+    "test": {
+      "tflite_at_threshold": {
+        "sampleCount": 5760,
+        "baseRate": 0.8175347222222222,
+        "accuracy": 0.6706597222222223,
+        "balancedAccuracy": 0.6404064811819543,
+        "auc": 0.6693691796929538,
+        "brier": 0.14088960780800786,
+        "predictedCompleteShare": 0.6368055555555555
+      },
+      "tflite_at_0.5": {
+        "sampleCount": 5760,
+        "baseRate": 0.8175347222222222,
+        "accuracy": 0.8164930555555555,
+        "balancedAccuracy": 0.5037976149079066,
+        "auc": 0.6693691796929538,
+        "brier": 0.14088960780800786,
+        "predictedCompleteShare": 0.9947916666666666
+      },
+      "moving_average_at_0.5": {
+        "sampleCount": 5760,
+        "baseRate": 0.8175347222222222,
+        "accuracy": 0.7916666666666666,
+        "balancedAccuracy": 0.5455258155981653,
+        "auc": 0.6487322391541674,
+        "brier": 0.15728103609242472,
+        "predictedCompleteShare": 0.9164930555555556
+      }
+    }
+  }
+}

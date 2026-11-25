@@ -13,6 +13,8 @@ import com.azizov.habitsense.domain.ai.model.DayClusterInsight
 import com.azizov.habitsense.domain.ai.model.HabitPrediction
 import com.azizov.habitsense.domain.ai.model.HabitPredictionInsight
 import com.azizov.habitsense.domain.model.DailyData
+import com.azizov.habitsense.domain.model.HabitPredictionFeatureSchema
+import org.json.JSONObject
 import org.tensorflow.lite.Interpreter
 import org.tensorflow.lite.support.common.FileUtil
 import kotlin.math.sqrt
@@ -20,18 +22,68 @@ import kotlin.math.sqrt
 class TfliteHabitPredictor(
     context: Context,
     private val modelAssetPath: String = "habit_predictor.tflite",
-    private val windowDays: Int = 7,
+    private val metadataAssetPath: String = "habit_predictor_metadata.json",
+    private val windowDays: Int = HabitPredictionFeatureSchema.WINDOW_DAYS,
     private val featureBuilder: HabitPredictionFeatureBuilder = HabitPredictionFeatureBuilder(windowDays)
 ) : HabitPredictor, AutoCloseable {
     override val strategyName: String = "TfliteHabitPredictor"
-    override val strategyVersion: String = "1.0"
+    override val strategyVersion: String = "2.0"
 
-    private val interpreter: Interpreter? = runCatching {
-        val modelBuffer = FileUtil.loadMappedFile(context, modelAssetPath)
-        Interpreter(modelBuffer)
-    }.getOrNull()
+    private data class LoadResult(
+        val interpreter: Interpreter?,
+        val metadata: HabitPredictorModelMetadata?,
+        val failureReason: String?
+    )
 
+    init {
+        require(windowDays == HabitPredictionFeatureSchema.WINDOW_DAYS) { "windowDays must match the model schema" }
+    }
+
+    private val loadResult: LoadResult = load(context)
+    private val interpreter: Interpreter? = loadResult.interpreter
     val isModelLoaded: Boolean get() = interpreter != null
+    /** Decision threshold from metadata; null when the model is not loaded. */
+    val decisionThreshold: Float? = loadResult.metadata?.decisionThreshold?.takeIf { interpreter != null }
+    /** Why the model is not used, for diagnostics; null when loaded. */
+    val loadFailureReason: String? = loadResult.failureReason
+
+    private fun load(context: Context): LoadResult {
+        val metadata = runCatching {
+            val jsonText = context.assets.open(metadataAssetPath).bufferedReader().use { it.readText() }
+            val json = JSONObject(jsonText)
+            HabitPredictorModelMetadata(
+                featureSchemaVersion = json.getInt("featureSchemaVersion"),
+                featureDimension = json.getInt("featureDimension"),
+                minHistoryDays = json.getInt("minHistoryDays"),
+                decisionThreshold = json.getDouble("decisionThreshold").toFloat()
+            )
+        }.getOrElse { error ->
+            return LoadResult(null, null, "metadata unreadable: ${error.message}")
+        }
+
+        metadata.incompatibilityReason()?.let { reason ->
+            return LoadResult(null, metadata, "metadata incompatible: $reason")
+        }
+
+        val interpreter = runCatching {
+            Interpreter(FileUtil.loadMappedFile(context, modelAssetPath))
+        }.getOrElse { error ->
+            return LoadResult(null, metadata, "model unreadable: ${error.message}")
+        }
+
+        val shape = interpreter.getInputTensor(0).shape()
+        val expectedShape = intArrayOf(1, HabitPredictionFeatureSchema.DIMENSION)
+        if (!shape.contentEquals(expectedShape)) {
+            interpreter.close()
+            return LoadResult(
+                null,
+                metadata,
+                "model input shape ${shape.contentToString()} != [1, ${HabitPredictionFeatureSchema.DIMENSION}]"
+            )
+        }
+
+        return LoadResult(interpreter, metadata, null)
+    }
 
     override fun predict(
         history: List<DailyData>,
@@ -40,14 +92,15 @@ class TfliteHabitPredictor(
     ): HabitPredictionInsight {
         val trailing = history.takeLast(windowDays)
         val model = interpreter
-        if (model == null || trailing.isEmpty()) {
+        if (history.size < HabitPredictionFeatureSchema.MIN_HISTORY_DAYS || model == null) {
             return fallbackMovingAverage(trailing, targetDateString, habitIds)
         }
 
+        val threshold = requireNotNull(decisionThreshold)
         val fallbackHabitIds = mutableListOf<Long>()
         val predictions = habitIds.map { habitId ->
             val probability = runCatching {
-                val input = arrayOf(featureBuilder.build(trailing, habitId))
+                val input = arrayOf(featureBuilder.build(trailing, habitId, targetDateString))
                 val output = Array(1) { FloatArray(1) }
                 model.run(input, output)
                 output[0][0].coerceIn(0f, 1f)
@@ -58,7 +111,7 @@ class TfliteHabitPredictor(
             HabitPrediction(
                 habitId = habitId,
                 probabilityComplete = probability,
-                predictedComplete = probability >= 0.5f
+                predictedComplete = probability >= threshold
             )
         }
 

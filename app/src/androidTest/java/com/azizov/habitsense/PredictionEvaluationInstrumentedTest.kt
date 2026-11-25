@@ -78,7 +78,7 @@ class PredictionEvaluationInstrumentedTest {
     }
 
     @Test
-    fun multiSeedPredictionTable_logsBeforeRetrainReference() = runBlocking {
+    fun multiSeedPredictionTable_logsReferenceAndGatesTflite() = runBlocking {
         val seeds = 101L..110L
         val evaluationStart = "2026-01-08"
         val startDate = "2026-01-01"
@@ -87,7 +87,11 @@ class PredictionEvaluationInstrumentedTest {
         val historicalPredictor = HistoricalRateHabitPredictor()
         val movingAverage = MovingAverageHabitPredictor()
         val tflite = TfliteHabitPredictor(context)
-        assertTrue(tflite.isModelLoaded)
+        assertTrue("TFLite model should load: ${tflite.loadFailureReason}", tflite.isModelLoaded)
+        Log.i(
+            TAG,
+            "tflite strategyVersion=${tflite.strategyVersion} threshold=${tflite.decisionThreshold}"
+        )
 
         val evaluator = HabitPredictionEvaluator()
         val perSeedResults = mutableMapOf<Long, List<PredictorEvaluation>>()
@@ -171,10 +175,50 @@ class PredictionEvaluationInstrumentedTest {
             logSummaryTable(perSeedResults)
             assertExperimentRunsLogged()
             exportExperimentRunsCsv()
+            assertTfliteQualityGates(perSeedResults)
         } finally {
             tflite.close()
         }
     }
+
+    private fun assertTfliteQualityGates(perSeedResults: Map<Long, List<PredictorEvaluation>>) {
+        fun metricsOf(name: String) = perSeedResults.values.map { results ->
+            results.first { it.strategyName == name }.metrics
+        }
+        val tfl = metricsOf("TfliteHabitPredictor")
+        val ma = metricsOf("MovingAverage")
+
+        val meanBalTfl = tfl.map { it.balancedAccuracy }.average().toFloat()
+        val meanBalMa = ma.map { it.balancedAccuracy }.average().toFloat()
+        assertTrue(
+            "TFLite mean balanced accuracy must exceed 0.5 (got $meanBalTfl)",
+            meanBalTfl > 0.5f
+        )
+
+        val meanCompleteTfl = tfl.map { it.predictedCompleteShare }.average().toFloat()
+        assertTrue(
+            "TFLite mean predicted-complete share must be below 1.0 (got $meanCompleteTfl)",
+            meanCompleteTfl < 1.0f
+        )
+
+        val aucTfl = tfl.mapNotNull { it.auc }
+        val aucMa = ma.mapNotNull { it.auc }
+        val seedCount = tfl.size
+        val aucBetter = aucTfl.size == seedCount && aucMa.size == seedCount &&
+            aucTfl.average() > aucMa.average()
+        val meanBrierTfl = tfl.map { it.brier }.average()
+        val meanBrierMa = ma.map { it.brier }.average()
+        val brierBetter = meanBrierTfl < meanBrierMa
+
+        assertTrue(
+            "TFLite must beat MovingAverage on mean AUC (tfl=${aucTfl.averageOrNull()} ma=${aucMa.averageOrNull()}) " +
+                "or mean Brier (tfl=$meanBrierTfl ma=$meanBrierMa)",
+            aucBetter || brierBetter
+        )
+    }
+
+    private fun List<Float>.averageOrNull(): String =
+        if (isEmpty()) "n/a" else String.format(Locale.US, "%.4f", average())
 
     private data class PredictorSpec(
         val predictor: HabitPredictor,

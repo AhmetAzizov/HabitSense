@@ -34,13 +34,13 @@ DailyDataRepository  →  one DailyData per dateString (active habits, mood, exp
 | `getHabitIds()` | All habit IDs currently in Room (`habitDao.getAll()`). Used to loop “which habits exist in the app.” Order is not part of the ML contract. |
 | `DailyData.activeHabitIds` | Per-day subset that existed on that `dateString`. Used for misses vs not-created-yet and for active-aware rates/features. |
 
-Feature vectors come from **method-specific builders** (`HabitPredictionFeatureBuilder`, `ClusteringFeatureBuilder`), not from a single all-habits vector on `DailyData`. Schemas live in `FeatureSchema.kt` as `HabitPredictionFeatureSchema` (42-dim) and `ClusteringFeatureSchema` (6-dim).
+Feature vectors come from **method-specific builders** (`HabitPredictionFeatureBuilder`, `ClusteringFeatureBuilder`), not from a single all-habits vector on `DailyData`. Schemas live in `FeatureSchema.kt` as `HabitPredictionFeatureSchema` (49-dim, v2: 42 history values + target weekday one-hot) and `ClusteringFeatureSchema` (6-dim).
 
 ## Six strategies (same inputs, different algorithms)
 
 | Task | BASELINE | COMPLEX |
 |------|----------|---------|
-| Tomorrow habit completion | Moving average (7-day window) | TFLite on 42-dim features (`habit_predictor.tflite`) |
+| Tomorrow habit completion | Moving average (7-day window) | TFLite on 49-dim v2 features (`habit_predictor.tflite` + `habit_predictor_metadata.json`) |
 | Day “types” | Fixed rules (`BalancedDay`, …) | K-Means on 6-dim daily vector |
 | Relationships | Spearman correlations | Apriori-style association rules |
 
@@ -48,7 +48,7 @@ Feature vectors come from **method-specific builders** (`HabitPredictionFeatureB
 
 1. `dailyRange` = `buildDailyDataRange(start, end)` (or trailing window).
 2. `habitIds` = `getHabitIds()`.
-3. **Predict:** `history` = days strictly before `targetDateString`; `habitPredictor.predict(history, targetDateString, habitIds)`.
+3. **Predict:** `history` = days strictly before `targetDateString` (TFLite needs at least 7 prior days or it falls back to moving average); `habitPredictor.predict(history, targetDateString, habitIds)`.
 4. **Cluster:** `dayClusterer.cluster(dailyRange, habitIds)` (clusterers use fixed daily features; `habitIds` is for API consistency).
 5. **Correlate:** `correlationAnalyzer.analyze(dailyRange, habitIds)` (inactive days skipped via `completionFor`).
 
@@ -58,8 +58,10 @@ Feature vectors come from **method-specific builders** (`HabitPredictionFeatureB
 
 | Piece | Where |
 |-------|--------|
-| Labeled CSV | Phone export → Python `train_habit_predictor.py` |
+| Labeled CSV | `HabitPredictionTrainingExportInstrumentedTest` (seeds 1–20, 2026 calendar, same dates as evaluation) → `ml_exports/habit_prediction_train.csv` |
+| Export metadata | `habit_prediction_train_metadata.json` (feature names, timelines, `minHistoryDays`) |
 | TFLite weights | `app/src/main/assets/habit_predictor.tflite` |
+| Model metadata | `app/src/main/assets/habit_predictor_metadata.json` (schema check, validation-chosen `decisionThreshold`) |
 | K-Means / Apriori / moving average | Run on device when user opens Insights (no extra training file) |
 
 ## Evaluation (habit prediction quality)
@@ -82,7 +84,23 @@ export JAVA_HOME="/Applications/Android Studio.app/Contents/jbr/Contents/Home"
 adb logcat -d -s HabitSenseEval
 ```
 
-`PredictionEvaluationInstrumentedTest` seeds Room with ENRICHED data (seeds 101–110), evaluates HistoricalRate / MovingAverage / TFLite from `2026-01-08`, and logs per-seed rows plus a summary. This is the **before-retrain reference** until step 3 replaces `habit_predictor.tflite`.
+`PredictionEvaluationInstrumentedTest` seeds Room with ENRICHED data (seeds 101–110), evaluates HistoricalRate / MovingAverage / TFLite from `2026-01-08`, and logs per-seed rows plus a summary.
+
+**v1 before-retrain record.** The run on 2026-11-23 wrote `experiment_runs_20261123_012022.csv` (42-input model, fixed 0.5 threshold, always “complete”). Means (balAcc / AUC / Brier / pComplete): HistoricalRate 0.5024 / 0.5418 / 0.1471 / 0.996, MovingAverage 0.5359 / 0.6488 / 0.1541 / 0.920, TFLite 0.5000 / 0.6530 / 0.1405 / 1.000.
+
+**v2 after-retrain (2026-11-23, seeds 101–110, eval from 2026-01-08, threshold 0.79).** Means: HistoricalRate 0.5024 / 0.5418 / 0.1471 / 0.996, MovingAverage 0.5359 / 0.6488 / 0.1541 / 0.920, TFLite 0.6496 / 0.6793 / 0.1371 / 0.637. TFLite beat MovingAverage on all 10 seeds (balAcc, AUC, Brier). Export + train + eval on device:
+
+```bash
+export JAVA_HOME="/Applications/Android Studio.app/Contents/jbr/Contents/Home"
+./gradlew :app:installDebug :app:installDebugAndroidTest
+adb shell am instrument -w -e class com.azizov.habitsense.HabitPredictionTrainingExportInstrumentedTest com.azizov.habitsense.test/androidx.test.runner.AndroidJUnitRunner
+adb pull /sdcard/Android/data/com.azizov.habitsense/files/ml_exports/habit_prediction_train.csv ~/Downloads/
+adb pull /sdcard/Android/data/com.azizov.habitsense/files/ml_exports/habit_prediction_train_metadata.json ~/Downloads/
+python3 tools/train_habit_predictor.py --csv ~/Downloads/habit_prediction_train.csv
+./gradlew :app:installDebug
+adb shell am instrument -w -e class com.azizov.habitsense.PredictionEvaluationInstrumentedTest com.azizov.habitsense.test/androidx.test.runner.AndroidJUnitRunner
+adb logcat -d -s HabitSenseEval
+```
 
 The same test also writes **experiment_runs** rows:
 
@@ -93,11 +111,9 @@ The same test also writes **experiment_runs** rows:
 
 Room **resets destructively** when the DB schema version bumps (currently v2). Re-seed the phone with **Seed DB & export dataset** in `MainActivity`, then re-run instrumented tests to regenerate rows.
 
-`connectedDebugAndroidTest` uninstalls the app afterwards, which deletes the export. To keep the CSV, run the test with `am instrument` and then pull:
+Each run copies a timestamped CSV to the phone at `Downloads/HabitSense/experiment_runs_<yyyyMMdd_HHmmss>.csv`. That copy stays when `connectedDebugAndroidTest` uninstalls the app. The app-private copy does not; pull it only if you need that exact path:
 
 ```bash
-./gradlew :app:installDebug :app:installDebugAndroidTest
-adb shell am instrument -w -e class com.azizov.habitsense.PredictionEvaluationInstrumentedTest com.azizov.habitsense.test/androidx.test.runner.AndroidJUnitRunner
 adb pull /sdcard/Android/data/com.azizov.habitsense/files/experiment_exports/experiment_runs.csv ~/Downloads/
 ```
 

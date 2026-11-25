@@ -1,39 +1,44 @@
-# Training `habit_predictor.tflite`
+# Training `habit_predictor.tflite` (schema v2)
 
-## Before you run the script
+## Export training data (device)
 
-1. **Exported CSV on your Mac**  
-   From the phone: `Downloads/HabitSense/habit_prediction_train.csv`  
-   (Optional: `habit_prediction_train_metadata.json` in the same folder.)
-
-2. **Python 3.10+** recommended.
-
-3. **Dependencies** (once per machine):
-
-   ```bash
-   cd /path/to/HabitSense
-   pip install -r tools/requirements.txt
-   ```
-
-4. **Enough rows**  
-   Export should report thousands of rows (enriched synthetic over ~1 year).  
-   If `Export rows: 0`, fix the app export first.
-
-5. **Time split**  
-   The trainer holds out the **last 20% of calendar dates** for validation (no random row split).  
-   Document those date ranges in your thesis.
-
-## Train and install into the app
+Seeds **1–20**, calendar **2026-01-01..2026-12-31**, ENRICHED (disjoint from evaluation seeds 101–110).
 
 ```bash
-python3 tools/train_habit_predictor.py \
-  --csv ~/Downloads/habit_prediction_train.csv \
-  --metadata ~/Downloads/habit_prediction_train_metadata.json \
-  --output app/src/main/assets/habit_predictor.tflite
+export JAVA_HOME="/Applications/Android Studio.app/Contents/jbr/Contents/Home"
+./gradlew :app:installDebug :app:installDebugAndroidTest
+adb shell am instrument -w -e class com.azizov.habitsense.HabitPredictionTrainingExportInstrumentedTest \
+  com.azizov.habitsense.test/androidx.test.runner.AndroidJUnitRunner
+adb pull /sdcard/Android/data/com.azizov.habitsense/files/ml_exports/habit_prediction_train.csv ~/Downloads/
+adb pull /sdcard/Android/data/com.azizov.habitsense/files/ml_exports/habit_prediction_train_metadata.json ~/Downloads/
 ```
 
-Then rebuild the app (`./gradlew assembleDebug`).  
-`TfliteHabitPredictor` loads the new asset automatically.
+The CSV includes `timeline_id` and 49 feature columns. The sidecar metadata must match: `featureSchemaVersion` 2, `featureDimension` 49, `minHistoryDays` 7.
+
+## Python setup
+
+```bash
+pip install -r tools/requirements.txt
+python3 -m unittest discover -s tools/tests
+```
+
+## Train (60/20/20 date split)
+
+Validation chooses the decision threshold; reported metrics use the held-out **test** dates.
+
+```bash
+python3 tools/train_habit_predictor.py --csv ~/Downloads/habit_prediction_train.csv
+```
+
+Defaults write:
+
+| Output | Path |
+|--------|------|
+| Model | `app/src/main/assets/habit_predictor.tflite` |
+| Metadata | `app/src/main/assets/habit_predictor_metadata.json` |
+| Report | `tools/reports/habit_predictor_training_report.json` |
+
+Rebuild/install the app so `TfliteHabitPredictor` loads the new asset and threshold.
 
 ## Stub-only generator (no CSV)
 
@@ -41,4 +46,4 @@ Then rebuild the app (`./gradlew assembleDebug`).
 python3 tools/generate_habit_predictor_tflite.py
 ```
 
-Use only for smoke tests, not thesis evaluation.
+Writes v2 stub model + metadata (`stub: true`). Not for thesis evaluation.

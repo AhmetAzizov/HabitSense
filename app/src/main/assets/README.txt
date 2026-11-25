@@ -3,22 +3,22 @@ habit_predictor.tflite
 Habit-completion model loaded by TfliteHabitPredictor via:
   FileUtil.loadMappedFile(context, "habit_predictor.tflite")
 
-I/O contract (HabitPredictionFeatureSchema):
-  - Input:  float32[1, 42]  (7 days x 6 features per day)
+I/O contract (HabitPredictionFeatureSchema v2):
+  - Input:  float32[1, 49]  (7 days x 6 history features + 7 target weekday one-hot)
   - Output: float32[1, 1]  (probability in [0, 1])
 
-The checked-in file is the network trained by tools/train_habit_predictor.py
-on an exported habit_prediction_train.csv (time-based holdout). Same tensor
-shapes and feature order are required if you retrain.
+habit_predictor_metadata.json
+-----------------------------
+Required sidecar read at load time. Must match app schema (version 2, dimension 49,
+minHistoryDays 7) and provide decisionThreshold in (0, 1). TfliteHabitPredictor uses
+that threshold for predictedComplete.
+
+TfliteHabitPredictor falls back to moving-average logic (strategy name
+TfliteHabitPredictor(Fallback)) when the model or metadata is missing or incompatible,
+or when history has fewer than 7 days.
 
 Retrain from a phone export:
   pip install -r tools/requirements.txt
-  python3 tools/train_habit_predictor.py \
-    --csv ~/Downloads/habit_prediction_train.csv \
-    --metadata ~/Downloads/habit_prediction_train_metadata.json \
-    --output app/src/main/assets/habit_predictor.tflite
+  python3 tools/train_habit_predictor.py --csv ~/Downloads/habit_prediction_train.csv
 
-tools/generate_habit_predictor_tflite.py writes a hand-set stub for smoke tests
-only. Running it overwrites the trained asset.
-
-If the model file is missing, TfliteHabitPredictor falls back to moving-average logic.
+tools/generate_habit_predictor_tflite.py writes a hand-set v2 stub for smoke tests only.

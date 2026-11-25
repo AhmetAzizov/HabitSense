@@ -3,15 +3,17 @@
 Build habit_predictor.tflite for HabitSense.
 
 Contract (must match HabitPredictionFeatureSchema + TfliteHabitPredictor):
-  - Input:  float32[1, 42]  (7 days x 6 features per day)
+  - Input:  float32[1, 49]  (7 days x 6 features + 7 target weekday one-hot)
   - Output: float32[1, 1]  (P(habit complete tomorrow))
+  - Sidecar: habit_predictor_metadata.json (schema check + decision threshold)
 
-This is a lightweight stub for device tests and app integration until a thesis-trained
-model replaces it. Regenerate after changing WINDOW_DAYS or FEATURES_PER_DAY in Kotlin.
+This is a lightweight stub for device tests and app integration until thesis training
+replaces it. Regenerate after changing feature schema in Kotlin.
 """
 
 from __future__ import annotations
 
+import json
 import sys
 from pathlib import Path
 
@@ -20,7 +22,7 @@ import tensorflow as tf
 
 WINDOW_DAYS = 7
 FEATURES_PER_DAY = 6
-INPUT_DIM = WINDOW_DAYS * FEATURES_PER_DAY
+INPUT_DIM = WINDOW_DAYS * FEATURES_PER_DAY + 7
 OUTPUT_DIM = 1
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
@@ -76,6 +78,27 @@ def verify_tflite(model_bytes: bytes) -> None:
         raise ValueError(f"Output probability out of range: {prob}")
 
 
+def write_metadata(output_path: Path) -> None:
+    meta_path = output_path.with_name("habit_predictor_metadata.json")
+    meta_path.write_text(
+        json.dumps(
+            {
+                "featureSchemaVersion": 2,
+                "featureDimension": INPUT_DIM,
+                "minHistoryDays": 7,
+                "decisionThreshold": 0.5,
+                "trainingTimelineIds": [],
+                "splitDates": None,
+                "stub": True,
+            },
+            indent=2,
+        )
+        + "\n",
+        encoding="utf-8",
+    )
+    print(f"Wrote {meta_path}")
+
+
 def main() -> int:
     output_path = Path(sys.argv[1]) if len(sys.argv) > 1 else DEFAULT_OUTPUT
     output_path.parent.mkdir(parents=True, exist_ok=True)
@@ -85,6 +108,7 @@ def main() -> int:
     verify_tflite(tflite_model)
 
     output_path.write_bytes(tflite_model)
+    write_metadata(output_path)
     print(f"Wrote {output_path} ({len(tflite_model)} bytes)")
     return 0
 

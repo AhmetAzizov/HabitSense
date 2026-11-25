@@ -1,10 +1,6 @@
 #!/usr/bin/env python3
 """
-Train habit_predictor.tflite from HabitSense exported CSV.
-
-Expects files from HabitPredictionDatasetFileExporter (MainActivity dev export):
-  - habit_prediction_train.csv
-  - habit_prediction_train_metadata.json (optional but recommended)
+Train habit_predictor.tflite from HabitSense exported CSV (schema v2, 49 features).
 
 Install: pip install -r tools/requirements.txt
 """
@@ -20,125 +16,92 @@ from pathlib import Path
 import numpy as np
 import tensorflow as tf
 
-FEATURE_DIM = 42
-LABEL_COLUMN = "label"
-DATE_COLUMN = "target_date"
-ID_COLUMNS = ("target_date", "habit_id", LABEL_COLUMN)
+from habit_metrics import (
+    choose_threshold,
+    moving_average_probability,
+    prediction_metrics,
+    time_based_split,
+)
+
+FEATURE_DIM = 49
+EXPECTED_SCHEMA_VERSION = 2
+MIN_HISTORY_DAYS = 7
+ID_COLUMNS = ("target_date", "timeline_id", "habit_id", "label")
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
 DEFAULT_OUTPUT = REPO_ROOT / "app" / "src" / "main" / "assets" / "habit_predictor.tflite"
+DEFAULT_METADATA_OUTPUT = REPO_ROOT / "app" / "src" / "main" / "assets" / "habit_predictor_metadata.json"
+DEFAULT_REPORT = REPO_ROOT / "tools" / "reports" / "habit_predictor_training_report.json"
 
 
 def parse_args() -> argparse.Namespace:
     parser = argparse.ArgumentParser(description="Train HabitSense habit_predictor.tflite from export CSV.")
-    parser.add_argument(
-        "--csv",
-        type=Path,
-        required=True,
-        help="Path to habit_prediction_train.csv from Downloads/HabitSense",
-    )
+    parser.add_argument("--csv", type=Path, required=True)
     parser.add_argument(
         "--metadata",
         type=Path,
         default=None,
-        help="Path to *_metadata.json (default: infer next to CSV)",
+        help="Path to *_metadata.json (default: next to CSV)",
     )
-    parser.add_argument(
-        "--output",
-        type=Path,
-        default=DEFAULT_OUTPUT,
-        help="Output .tflite path (default: app asset)",
-    )
-    parser.add_argument(
-        "--val-date-fraction",
-        type=float,
-        default=0.2,
-        help="Hold out last fraction of calendar dates for validation (default: 0.2)",
-    )
-    parser.add_argument("--epochs", type=int, default=40)
+    parser.add_argument("--output", type=Path, default=DEFAULT_OUTPUT)
+    parser.add_argument("--metadata-output", type=Path, default=DEFAULT_METADATA_OUTPUT)
+    parser.add_argument("--report", type=Path, default=DEFAULT_REPORT)
+    parser.add_argument("--val-fraction", type=float, default=0.2)
+    parser.add_argument("--test-fraction", type=float, default=0.2)
+    parser.add_argument("--epochs", type=int, default=60)
     parser.add_argument("--batch-size", type=int, default=64)
     parser.add_argument("--seed", type=int, default=42)
     parser.add_argument("--learning-rate", type=float, default=1e-3)
     return parser.parse_args()
 
 
-def load_metadata(metadata_path: Path | None, csv_path: Path) -> dict:
-    if metadata_path is None:
-        candidate = csv_path.with_name(csv_path.stem + "_metadata.json")
-        if candidate.exists():
-            metadata_path = candidate
-    if metadata_path is None or not metadata_path.exists():
-        return {}
+def load_metadata(metadata_path: Path) -> dict:
+    if not metadata_path.exists():
+        print(f"Metadata not found: {metadata_path}", file=sys.stderr)
+        sys.exit(1)
     return json.loads(metadata_path.read_text(encoding="utf-8"))
 
 
-def feature_columns_from_header(header: list[str]) -> list[str]:
-    reserved = set(ID_COLUMNS)
-    features = [name for name in header if name not in reserved]
-    if len(features) != FEATURE_DIM:
-        raise ValueError(f"Expected {FEATURE_DIM} feature columns, got {len(features)}")
-    return features
+def validate_metadata(metadata: dict) -> None:
+    if metadata.get("featureSchemaVersion") != EXPECTED_SCHEMA_VERSION:
+        print("featureSchemaVersion must be 2", file=sys.stderr)
+        sys.exit(1)
+    if metadata.get("featureDimension") != FEATURE_DIM:
+        print(f"featureDimension must be {FEATURE_DIM}", file=sys.stderr)
+        sys.exit(1)
+    if metadata.get("minHistoryDays") != MIN_HISTORY_DAYS:
+        print(f"minHistoryDays must be {MIN_HISTORY_DAYS}", file=sys.stderr)
+        sys.exit(1)
 
 
-def load_dataset(csv_path: Path) -> tuple[np.ndarray, np.ndarray, np.ndarray, list[str]]:
+def load_dataset(csv_path: Path, expected_feature_names: list[str]) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
     with csv_path.open(newline="", encoding="utf-8") as handle:
         reader = csv.DictReader(handle)
         if reader.fieldnames is None:
-            raise ValueError("CSV has no header row")
-        feature_names = feature_columns_from_header(list(reader.fieldnames))
+            print("CSV has no header", file=sys.stderr)
+            sys.exit(1)
+        header = list(reader.fieldnames)
+        for col in ID_COLUMNS:
+            if col not in header:
+                print(f"CSV missing column {col}", file=sys.stderr)
+                sys.exit(1)
+        feature_names = [name for name in header if name not in ID_COLUMNS]
+        if feature_names != expected_feature_names:
+            print("CSV feature columns do not match metadata featureNames", file=sys.stderr)
+            sys.exit(1)
+
         features: list[list[float]] = []
         labels: list[float] = []
         dates: list[str] = []
         for row in reader:
-            dates.append(row[DATE_COLUMN])
-            labels.append(float(row[LABEL_COLUMN]))
+            dates.append(row["target_date"])
+            labels.append(float(row["label"]))
             features.append([float(row[name]) for name in feature_names])
+
     x = np.asarray(features, dtype=np.float32)
     y = np.asarray(labels, dtype=np.float32).reshape(-1, 1)
     dates_arr = np.asarray(dates)
-    return x, y, dates_arr, feature_names
-
-
-def time_based_split(
-    x: np.ndarray,
-    y: np.ndarray,
-    dates: np.ndarray,
-    val_fraction: float,
-) -> tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray, set[str], set[str]]:
-    unique_dates = sorted(set(dates.tolist()))
-    if len(unique_dates) < 5:
-        raise ValueError("Need at least 5 distinct target_date values for a time split")
-    split_index = int(len(unique_dates) * (1.0 - val_fraction))
-    split_index = max(1, min(split_index, len(unique_dates) - 1))
-    train_dates = set(unique_dates[:split_index])
-    val_dates = set(unique_dates[split_index:])
-    train_mask = np.isin(dates, list(train_dates))
-    val_mask = np.isin(dates, list(val_dates))
-    return x[train_mask], y[train_mask], x[val_mask], y[val_mask], train_dates, val_dates
-
-
-def moving_average_baseline(x: np.ndarray) -> np.ndarray:
-    """Mirror app logic: mean of target_habit_completed slots (every 6th feature, index 0 mod 6)."""
-    completed_slots = x[:, 0::6]
-    inactive_slots = x[:, 1::6]
-    active_mask = inactive_slots < 0.5
-    weights = active_mask.astype(np.float32)
-    weighted_sum = (completed_slots * weights).sum(axis=1)
-    counts = weights.sum(axis=1)
-    probs = np.divide(weighted_sum, counts, out=np.full(len(x), 0.5, dtype=np.float32), where=counts > 0)
-    return probs.reshape(-1, 1)
-
-
-def binary_metrics(y_true: np.ndarray, y_prob: np.ndarray) -> dict[str, float]:
-    y_pred = (y_prob >= 0.5).astype(np.float32)
-    accuracy = float((y_pred == y_true).mean())
-    tp = float(((y_pred == 1) & (y_true == 1)).sum())
-    fp = float(((y_pred == 1) & (y_true == 0)).sum())
-    fn = float(((y_pred == 0) & (y_true == 1)).sum())
-    precision = tp / (tp + fp) if (tp + fp) > 0 else 0.0
-    recall = tp / (tp + fn) if (tp + fn) > 0 else 0.0
-    f1 = 2 * precision * recall / (precision + recall) if (precision + recall) > 0 else 0.0
-    return {"accuracy": accuracy, "precision": precision, "recall": recall, "f1": f1}
+    return x, y, dates_arr
 
 
 def build_model(input_dim: int) -> tf.keras.Model:
@@ -150,20 +113,22 @@ def build_model(input_dim: int) -> tf.keras.Model:
     return tf.keras.Model(inputs=inputs, outputs=outputs)
 
 
-def export_tflite(model: tf.keras.Model, output_path: Path) -> None:
-    converter = tf.lite.TFLiteConverter.from_keras_model(model)
-    tflite_model = converter.convert()
-    output_path.parent.mkdir(parents=True, exist_ok=True)
-    output_path.write_bytes(tflite_model)
-
-    interpreter = tf.lite.Interpreter(model_content=tflite_model)
+def tflite_predict(model_bytes: bytes, x: np.ndarray) -> np.ndarray:
+    interpreter = tf.lite.Interpreter(model_content=model_bytes)
+    input_index = interpreter.get_input_details()[0]["index"]
+    output_index = interpreter.get_output_details()[0]["index"]
+    interpreter.resize_tensor_input(input_index, [len(x), FEATURE_DIM])
     interpreter.allocate_tensors()
-    input_shape = interpreter.get_input_details()[0]["shape"]
-    output_shape = interpreter.get_output_details()[0]["shape"]
-    if list(input_shape) not in ([1, FEATURE_DIM], [FEATURE_DIM]):
-        raise ValueError(f"Unexpected TFLite input shape {input_shape}")
-    if list(output_shape) not in ([1, 1], [1]):
-        raise ValueError(f"Unexpected TFLite output shape {output_shape}")
+    interpreter.set_tensor(input_index, x.astype(np.float32))
+    interpreter.invoke()
+    out = interpreter.get_tensor(output_index).reshape(-1)
+    return out
+
+
+def metrics_at_threshold(y: np.ndarray, prob: np.ndarray, threshold: float) -> dict:
+    y_flat = y.reshape(-1)
+    pred = prob.reshape(-1) >= threshold
+    return prediction_metrics(y_flat, prob.reshape(-1), pred)
 
 
 def main() -> int:
@@ -172,29 +137,45 @@ def main() -> int:
         print(f"CSV not found: {args.csv}", file=sys.stderr)
         return 1
 
-    metadata = load_metadata(args.metadata, args.csv)
-    expected_dim = metadata.get("featureDimension", FEATURE_DIM)
-    if expected_dim != FEATURE_DIM:
-        print(f"Metadata featureDimension={expected_dim} does not match trainer ({FEATURE_DIM})", file=sys.stderr)
-        return 1
+    metadata_path = args.metadata or args.csv.with_name(args.csv.stem + "_metadata.json")
+    metadata = load_metadata(metadata_path)
+    validate_metadata(metadata)
+    feature_names = metadata["featureNames"]
+    timeline_ids = metadata.get("timelineIds", [])
 
     tf.keras.utils.set_random_seed(args.seed)
-    x, y, dates, feature_names = load_dataset(args.csv)
-    x_train, y_train, x_val, y_val, train_dates, val_dates = time_based_split(
-        x, y, dates, args.val_date_fraction
+    tf.config.experimental.enable_op_determinism()
+
+    x, y, dates = load_dataset(args.csv, feature_names)
+    split = time_based_split(dates, args.val_fraction, args.test_fraction)
+    train_m = split["train"]
+    val_m = split["validation"]
+    test_m = split["test"]
+
+    x_train, y_train = x[train_m], y[train_m]
+    x_val, y_val = x[val_m], y[val_m]
+    x_test, y_test = x[test_m], y[test_m]
+
+    print(
+        f"Rows train={len(x_train)} val={len(x_val)} test={len(x_test)} | "
+        f"dates train={split['dates']['train'][2]} val={split['dates']['validation'][2]} "
+        f"test={split['dates']['test'][2]}"
     )
 
     model = build_model(FEATURE_DIM)
     model.compile(
         optimizer=tf.keras.optimizers.Adam(learning_rate=args.learning_rate),
         loss="binary_crossentropy",
-        metrics=[tf.keras.metrics.AUC(name="auc"), "accuracy"],
     )
-
     callbacks = [
-        tf.keras.callbacks.EarlyStopping(monitor="val_auc", mode="max", patience=6, restore_best_weights=True),
+        tf.keras.callbacks.EarlyStopping(
+            monitor="val_loss",
+            mode="min",
+            patience=6,
+            restore_best_weights=True,
+        )
     ]
-    model.fit(
+    history = model.fit(
         x_train,
         y_train,
         validation_data=(x_val, y_val),
@@ -203,23 +184,100 @@ def main() -> int:
         verbose=1,
         callbacks=callbacks,
     )
+    epochs_run = len(history.history["val_loss"])
+    best_epoch = int(np.argmin(history.history["val_loss"]) + 1)
 
-    nn_prob = model.predict(x_val, verbose=0)
-    baseline_prob = moving_average_baseline(x_val)
-    nn_metrics = binary_metrics(y_val, nn_prob)
-    baseline_metrics = binary_metrics(y_val, baseline_prob)
+    converter = tf.lite.TFLiteConverter.from_keras_model(model)
+    model_bytes = converter.convert()
 
-    export_tflite(model, args.output)
+    interpreter = tf.lite.Interpreter(model_content=model_bytes)
+    interpreter.allocate_tensors()
+    in_shape = list(interpreter.get_input_details()[0]["shape"])
+    out_shape = list(interpreter.get_output_details()[0]["shape"])
+    if in_shape not in ([1, FEATURE_DIM], [FEATURE_DIM]):
+        print(f"Unexpected TFLite input shape {in_shape}", file=sys.stderr)
+        return 1
+    if out_shape not in ([1, 1], [1]):
+        print(f"Unexpected TFLite output shape {out_shape}", file=sys.stderr)
+        return 1
 
-    print("\n=== Training summary ===")
-    print(f"Rows total: {len(x)}  train: {len(x_train)}  val: {len(x_val)}")
-    print(f"Train dates: {min(train_dates)} .. {max(train_dates)} ({len(train_dates)} days)")
-    print(f"Val dates:   {min(val_dates)} .. {max(val_dates)} ({len(val_dates)} days)")
-    print(f"Feature columns: {len(feature_names)} (schema v{metadata.get('featureSchemaVersion', '?')})")
-    print("\nValidation (held-out dates):")
-    print(f"  TFLite model  — acc={nn_metrics['accuracy']:.4f} f1={nn_metrics['f1']:.4f}")
-    print(f"  Moving avg    — acc={baseline_metrics['accuracy']:.4f} f1={baseline_metrics['f1']:.4f}")
-    print(f"\nWrote {args.output} ({args.output.stat().st_size} bytes)")
+    keras_val = model.predict(x_val, verbose=0).reshape(-1)
+    keras_test = model.predict(x_test, verbose=0).reshape(-1)
+    tflite_val = tflite_predict(model_bytes, x_val)
+    tflite_test = tflite_predict(model_bytes, x_test)
+    max_diff = max(
+        float(np.max(np.abs(keras_val - tflite_val))),
+        float(np.max(np.abs(keras_test - tflite_test))),
+    )
+    if max_diff > 1e-4:
+        print(f"Keras/TFLite max abs diff {max_diff} > 1e-4", file=sys.stderr)
+        return 1
+
+    threshold = choose_threshold(y_val.reshape(-1), tflite_val)
+
+    def split_metrics(x_split: np.ndarray, y_split: np.ndarray, probs: np.ndarray) -> dict:
+        y_flat = y_split.reshape(-1)
+        ma = moving_average_probability(x_split)
+        return {
+            "tflite_at_threshold": metrics_at_threshold(y_split, probs, threshold),
+            "tflite_at_0.5": metrics_at_threshold(y_split, probs, 0.5),
+            "moving_average_at_0.5": metrics_at_threshold(y_split, ma, 0.5),
+        }
+
+    metrics_val = split_metrics(x_val, y_val, tflite_val)
+    metrics_test = split_metrics(x_test, y_test, tflite_test)
+
+    metadata_out = {
+        "featureSchemaVersion": EXPECTED_SCHEMA_VERSION,
+        "featureDimension": FEATURE_DIM,
+        "minHistoryDays": MIN_HISTORY_DAYS,
+        "decisionThreshold": threshold,
+        "thresholdSelection": (
+            "max validation balanced accuracy, grid 0.05..0.95 step 0.01, tie -> closest to 0.5"
+        ),
+        "trainingTimelineIds": timeline_ids,
+        "splitDates": split["dates"],
+        "tensorflowVersion": tf.__version__,
+        "stub": False,
+    }
+
+    report = {
+        "args": {k: str(v) if isinstance(v, Path) else v for k, v in vars(args).items()},
+        "rows": {
+            "train": len(x_train),
+            "validation": len(x_val),
+            "test": len(x_test),
+        },
+        "dates": split["dates"],
+        "baseRate": {
+            "train": float(y_train.mean()),
+            "validation": float(y_val.mean()),
+            "test": float(y_test.mean()),
+        },
+        "epochsRun": epochs_run,
+        "bestEpoch": best_epoch,
+        "decisionThreshold": threshold,
+        "kerasTfliteMaxAbsDiff": max_diff,
+        "metrics": {"validation": metrics_val, "test": metrics_test},
+    }
+
+    args.output.parent.mkdir(parents=True, exist_ok=True)
+    args.output.write_bytes(model_bytes)
+    args.metadata_output.parent.mkdir(parents=True, exist_ok=True)
+    args.metadata_output.write_text(json.dumps(metadata_out, indent=2) + "\n", encoding="utf-8")
+    args.report.parent.mkdir(parents=True, exist_ok=True)
+    args.report.write_text(json.dumps(report, indent=2) + "\n", encoding="utf-8")
+
+    print(f"decisionThreshold={threshold:.4f}")
+    for name, block in metrics_test.items():
+        m = block
+        auc = m["auc"]
+        auc_s = f"{auc:.4f}" if auc is not None else "n/a"
+        print(
+            f"test {name}: balAcc={m['balancedAccuracy']:.4f} auc={auc_s} "
+            f"brier={m['brier']:.4f} pComplete={m['predictedCompleteShare']:.4f}"
+        )
+    print(f"Wrote {args.output}")
     return 0
 
 

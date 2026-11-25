@@ -22,6 +22,8 @@ import com.azizov.habitsense.domain.ai.experiment.StrategyTask
 import com.azizov.habitsense.domain.ai.baseline.HeuristicDayClusterer
 import com.azizov.habitsense.domain.ai.complex.TfliteHabitPredictor
 import com.azizov.habitsense.domain.ai.dataset.HabitPredictionDatasetBuilder
+import com.azizov.habitsense.domain.ai.evaluation.PredictionMetrics
+import com.azizov.habitsense.domain.ai.evaluation.PredictionSample
 import com.azizov.habitsense.domain.model.DailyData
 import com.azizov.habitsense.domain.model.HabitPredictionFeatureSchema
 import com.azizov.habitsense.domain.util.DateStringUtils
@@ -96,6 +98,7 @@ class StrategyPipelineInstrumentedTest {
         val examples = datasetRepository.buildExamples("2026-01-15", "2026-03-31")
         assertTrue(examples.isNotEmpty())
         assertEquals(HabitPredictionFeatureSchema.DIMENSION, examples.first().features.size)
+        assertTrue(examples.all { it.targetDateString >= "2026-01-22" })
     }
 
     @Test
@@ -131,7 +134,11 @@ class StrategyPipelineInstrumentedTest {
         val history = dailyRange.dropLast(1)
 
         val tflitePredictor = strategyFactory.habitPredictor(StrategyMode.COMPLEX) as TfliteHabitPredictor
-        assertTrue("habit_predictor.tflite should load from assets", tflitePredictor.isModelLoaded)
+        assertTrue(
+            "habit_predictor.tflite should load: ${tflitePredictor.loadFailureReason}",
+            tflitePredictor.isModelLoaded
+        )
+        assertNotNull(tflitePredictor.decisionThreshold)
 
         val prediction = tflitePredictor.predict(
             history = history,
@@ -312,7 +319,7 @@ class StrategyPipelineInstrumentedTest {
      * and check predictions against what Room stored for that day.
      */
     @Test
-    fun insightsWorkflow_multiDayPrediction_beatsRandomOnEnrichedSeed() = runBlocking {
+    fun insightsWorkflow_multiDayPrediction_tfliteIsNotConstant() = runBlocking {
         seedShortEnrichedDataset()
         val habitIds = dailyDataRepository.getHabitIds()
         val dailyRange = dailyDataRepository.buildDailyDataRange("2026-01-01", "2026-03-31")
@@ -323,8 +330,8 @@ class StrategyPipelineInstrumentedTest {
         assertTrue(complexPredictor.isModelLoaded)
 
         var baselineCorrect = 0
-        var complexCorrect = 0
         var total = 0
+        val tfliteSamples = mutableListOf<PredictionSample>()
 
         dailyRange
             .filter { it.dateString >= evalStart }
@@ -336,20 +343,56 @@ class StrategyPipelineInstrumentedTest {
                 val complex = complexPredictor.predict(history, targetDay.dateString, habitIds)
 
                 val (baseOk, baseN) = PipelineTestSupport.predictionAccuracy(baseline.predictions, targetDay)
-                val (cxOk, cxN) = PipelineTestSupport.predictionAccuracy(complex.predictions, targetDay)
                 baselineCorrect += baseOk
-                complexCorrect += cxOk
                 total += baseN
-                assertEquals(baseN, cxN)
+                assertEquals(baseN, complex.predictions.count {
+                    targetDay.completionFor(it.habitId) != null
+                })
+
+                complex.predictions.forEach { p ->
+                    val actual = targetDay.completionFor(p.habitId) ?: return@forEach
+                    tfliteSamples += PredictionSample(
+                        label = actual,
+                        probability = p.probabilityComplete,
+                        predicted = p.predictedComplete
+                    )
+                }
             }
 
         assertTrue("Need enough active habit-day samples", total >= 40)
         val baselineRate = baselineCorrect.toFloat() / total
-        val complexRate = complexCorrect.toFloat() / total
         assertTrue("Baseline should beat random on structured seed (got $baselineRate)", baselineRate > 0.55f)
-        assertTrue("TFLite should beat random on structured seed (got $complexRate)", complexRate > 0.55f)
+
+        val m = PredictionMetrics.compute(tfliteSamples)
+        assertTrue(
+            "TFLite must not be constant (pComplete=${m.predictedCompleteShare})",
+            m.predictedCompleteShare < 1f
+        )
+        assertTrue(
+            "TFLite balanced accuracy must beat 0.5 (got ${m.balancedAccuracy})",
+            m.balancedAccuracy > 0.5f
+        )
 
         complexPredictor.close()
+    }
+
+    @Test
+    fun tflite_fallsBackUntilFullWeekOfHistory() = runBlocking {
+        seedShortEnrichedDataset()
+        val habitIds = dailyDataRepository.getHabitIds()
+        val days = dailyDataRepository.buildDailyDataRange("2026-01-01", "2026-01-08")
+        val predictor = strategyFactory.habitPredictor(StrategyMode.COMPLEX) as TfliteHabitPredictor
+
+        val short = predictor.predict(days.take(6), "2026-01-07", habitIds)
+        assertEquals("TfliteHabitPredictor(Fallback)", short.strategyName)
+        assertEquals(habitIds, short.fallbackHabitIds)
+        assertEquals(habitIds.size, short.predictions.size)
+
+        val full = predictor.predict(days.take(7), "2026-01-08", habitIds)
+        assertEquals(predictor.strategyName, full.strategyName)
+        assertTrue(full.fallbackHabitIds.isEmpty())
+
+        predictor.close()
     }
 
     @Test
@@ -388,7 +431,7 @@ class StrategyPipelineInstrumentedTest {
         assertEquals(false, lateStart.completionFor(earlyId))
         assertEquals(false, lateStart.completionFor(lateId))
 
-        val examples = HabitPredictionDatasetBuilder().build(days, habitIds)
+        val examples = HabitPredictionDatasetBuilder(minHistoryDays = 0).build(days, habitIds)
         assertTrue(examples.none { it.habitId == lateId && it.targetDateString < "2026-01-03" })
         val lateExample = examples.single { it.habitId == lateId && it.targetDateString == "2026-01-03" }
         assertFalse(lateExample.label)

@@ -1,0 +1,48 @@
+{
+  "featureSchemaVersion": 2,
+  "featureDimension": 49,
+  "minHistoryDays": 7,
+  "decisionThreshold": 0.79,
+  "thresholdSelection": "max validation balanced accuracy, grid 0.05..0.95 step 0.01, tie -> closest to 0.5",
+  "trainingTimelineIds": [
+    "seed-1",
+    "seed-2",
+    "seed-3",
+    "seed-4",
+    "seed-5",
+    "seed-6",
+    "seed-7",
+    "seed-8",
+    "seed-9",
+    "seed-10",
+    "seed-11",
+    "seed-12",
+    "seed-13",
+    "seed-14",
+    "seed-15",
+    "seed-16",
+    "seed-17",
+    "seed-18",
+    "seed-19",
+    "seed-20"
+  ],
+  "splitDates": {
+    "train": [
+      "2026-01-08",
+      "2026-08-09",
+      214
+    ],
+    "validation": [
+      "2026-08-10",
+      "2026-10-20",
+      72
+    ],
+    "test": [
+      "2026-10-21",
+      "2026-12-31",
+      72
+    ]
+  },
+  "tensorflowVersion": "2.21.0",
+  "stub": false
+}

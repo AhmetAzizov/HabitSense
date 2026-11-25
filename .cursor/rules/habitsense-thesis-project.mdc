@@ -45,7 +45,7 @@ Key files:
 - `app/src/main/java/com/azizov/habitsense/domain/model/DailyData.kt`
 - `app/src/main/java/com/azizov/habitsense/domain/model/FeatureSchema.kt` (`HabitPredictionFeatureSchema`, `ClusteringFeatureSchema`)
 - `app/src/main/java/com/azizov/habitsense/data/repository/DailyDataRepository.kt`
-- `app/src/main/java/com/azizov/habitsense/data/repository/HabitPredictionDatasetRepository.kt` (Room → labeled 42-dim rows, CSV/JSONL export)
+- `app/src/main/java/com/azizov/habitsense/data/repository/HabitPredictionDatasetRepository.kt` (Room → labeled 49-dim rows (schema v2), CSV/JSONL export)
 - `app/src/main/java/com/azizov/habitsense/domain/ai/feature/*`
 - `app/src/main/java/com/azizov/habitsense/domain/ai/dataset/*`
 
@@ -71,7 +71,7 @@ Baseline implementations:
 - Spearman correlation analyzer
 
 Complex implementations:
-- TFLite habit predictor (`app/src/main/assets/habit_predictor.tflite`, loaded via `FileUtil.loadMappedFile`) uses fixed-size per-habit inputs
+- TFLite habit predictor (`app/src/main/assets/habit_predictor.tflite`, loaded via `FileUtil.loadMappedFile`) uses schema v2 inputs (7-day history + target weekday one-hot); decision threshold from `habit_predictor_metadata.json`; falls back to moving average with fewer than 7 days of history
 - Native Kotlin K-Means day clusterer uses fixed-size daily summary vectors
 - Apriori-style association rule analyzer skips inactive habits instead of marking them missed
 

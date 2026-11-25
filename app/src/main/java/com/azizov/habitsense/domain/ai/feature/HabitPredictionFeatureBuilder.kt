@@ -2,16 +2,24 @@ package com.azizov.habitsense.domain.ai.feature
 
 import com.azizov.habitsense.domain.model.DailyData
 import com.azizov.habitsense.domain.model.HabitPredictionFeatureSchema
+import com.azizov.habitsense.domain.util.DateStringUtils
 
 class HabitPredictionFeatureBuilder(
     private val windowDays: Int = HabitPredictionFeatureSchema.WINDOW_DAYS
 ) {
+    /**
+     * [history] must be contiguous calendar days ending the day before [targetDateString]
+     * (as produced by DailyDataRepository.buildDailyDataRange). Only the last [windowDays] are used.
+     */
     fun build(
         history: List<DailyData>,
-        targetHabitId: Long
+        targetHabitId: Long,
+        targetDateString: String
     ): FloatArray {
         val paddedWindow = padHistory(history.takeLast(windowDays))
-        val features = FloatArray(windowDays * HabitPredictionFeatureSchema.FEATURES_PER_DAY)
+        val totalDim = windowDays * HabitPredictionFeatureSchema.FEATURES_PER_DAY +
+            HabitPredictionFeatureSchema.TARGET_FEATURE_COUNT
+        val features = FloatArray(totalDim)
         var index = 0
 
         paddedWindow.forEach { day ->
@@ -25,6 +33,9 @@ class HabitPredictionFeatureBuilder(
                 .coerceAtMost(1f)
             features[index++] = day?.activeHabitCompletionRate() ?: 0f
         }
+
+        val weekdayIndex = DateStringUtils.parse(targetDateString).dayOfWeek.value - 1
+        features[index + weekdayIndex] = 1f
 
         return features
     }

@@ -63,10 +63,14 @@ class StaggeredHabitFeatureTest {
     fun predictionFeatures_markPreCreationDaysInactiveWithoutCountingThemComplete() {
         val features = HabitPredictionFeatureBuilder(windowDays = 2).build(
             history = timeline.take(2),
-            targetHabitId = 2L
+            targetHabitId = 2L,
+            targetDateString = "2026-07-03"
         )
 
-        assertEquals(HabitPredictionFeatureSchema.FEATURES_PER_DAY * 2, features.size)
+        assertEquals(
+            HabitPredictionFeatureSchema.FEATURES_PER_DAY * 2 + HabitPredictionFeatureSchema.TARGET_FEATURE_COUNT,
+            features.size
+        )
         assertEquals(0f, features[feature(day = 0, name = "target_habit_completed")], 0.0001f)
         assertEquals(1f, features[feature(day = 0, name = "target_habit_inactive_or_missing")], 0.0001f)
         assertEquals(0f, features[feature(day = 1, name = "target_habit_completed")], 0.0001f)
@@ -139,7 +143,7 @@ class StaggeredHabitFeatureTest {
 
     @Test
     fun datasetRows_skipTargetDaysBeforeTheHabitExisted_andKeepInactiveHistory() {
-        val examples = HabitPredictionDatasetBuilder().build(timeline, habitIds)
+        val examples = HabitPredictionDatasetBuilder(minHistoryDays = 0).build(timeline, habitIds)
         val lastDay = HabitPredictionFeatureSchema.WINDOW_DAYS - 1
 
         assertTrue(examples.none { it.habitId == 2L && it.targetDateString == "2026-07-01" })

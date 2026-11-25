@@ -9,7 +9,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class HabitPredictionDatasetBuilderTest {
-    private val builder = HabitPredictionDatasetBuilder()
+    private val builder = HabitPredictionDatasetBuilder(minHistoryDays = 0)
     private val habitIds = listOf(1L, 2L)
 
     private fun day(
@@ -50,9 +50,29 @@ class HabitPredictionDatasetBuilderTest {
         val examples = builder.build(daily, habitIds)
         val targetExample = examples.first { it.targetDateString == "2026-07-02" && it.habitId == 1L }
 
-        val expected = featureBuilder.build(daily.subList(0, 1), 1L)
+        val expected = featureBuilder.build(daily.subList(0, 1), 1L, "2026-07-02")
         assertArrayEquals(expected, targetExample.features, 0.0001f)
         assertEquals(false, targetExample.label)
+    }
+
+    @Test
+    fun build_defaultSkipsTargetDaysWithoutFullWeekOfHistory() {
+        val daily = (1..8).map { day ->
+            day(
+                date = "2026-07-%02d".format(day),
+                completed = mapOf(1L to true)
+            )
+        }
+
+        val defaultBuilder = HabitPredictionDatasetBuilder()
+        val examples = defaultBuilder.build(daily, listOf(1L))
+        assertEquals(1, examples.size)
+        assertEquals("2026-07-08", examples.single().targetDateString)
+    }
+
+    @Test(expected = IllegalArgumentException::class)
+    fun build_rejectsNegativeMinHistoryDays() {
+        HabitPredictionDatasetBuilder(minHistoryDays = -1)
     }
 
     @Test
