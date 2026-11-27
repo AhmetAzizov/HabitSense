@@ -37,7 +37,7 @@ Key files:
 - `DailyData.completionFor(habitId)` returns `null` when a habit was not active yet
 - Method-specific feature builders are preferred over one universal all-habits vector
 - `HabitPredictionFeatureBuilder` produces fixed-size per-habit TFLite inputs independent of total habit count
-- `ClusteringFeatureBuilder` produces fixed-size daily summary vectors for K-Means
+- `ClusteringFeatureBuilder` produces standardized 4-dim vectors (ClusteringFeatureSchema v2) for K-Means
 - `HabitPredictionFeatureSchema` and `ClusteringFeatureSchema` (in `FeatureSchema.kt`) define method-specific feature contracts; there is no variable-size all-habits vector on `DailyData`
 - `DailyDataRepository.getHabitIds()` returns every habit ID in Room; list order is not a feature contract—callers use it to enumerate habits for predictions, dataset rows, and correlation items
 
@@ -72,8 +72,8 @@ Baseline implementations:
 
 Complex implementations:
 - TFLite habit predictor (`app/src/main/assets/habit_predictor.tflite`, loaded via `FileUtil.loadMappedFile`) uses schema v2 inputs (7-day history + target weekday one-hot); decision threshold from `habit_predictor_metadata.json`; falls back to moving average with fewer than 7 days of history
-- Native Kotlin K-Means day clusterer uses fixed-size daily summary vectors
-- Apriori-style association rule analyzer skips inactive habits instead of marking them missed
+- Native Kotlin K-Means day clusterer (seeded k-means++, schema v2 features) exposes iterations and inertia on `DayClusterInsight`
+- Apriori-style association rule analyzer skips inactive habits instead of marking them missed; support/confidence/lift denominators count only days where the rule's variables were observed
 
 Switching:
 - `StrategyFactory` + `StrategyMode.BASELINE|COMPLEX`

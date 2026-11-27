@@ -60,7 +60,7 @@ class DailyDataFeatureVectorTest {
             expenseCount = 2
         )
 
-        val vector = ClusteringFeatureBuilder().build(day)
+        val vector = ClusteringFeatureBuilder().buildAll(listOf(day)).single()
         assertEquals(ClusteringFeatureSchema.DIMENSION, vector.size)
     }
 }

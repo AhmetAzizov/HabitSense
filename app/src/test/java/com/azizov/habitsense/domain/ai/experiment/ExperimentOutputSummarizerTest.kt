@@ -72,6 +72,37 @@ class ExperimentOutputSummarizerTest {
     }
 
     @Test
+    fun dayClusterInsight_includesKMeansDiagnosticsWhenPresent() {
+        val insight = DayClusterInsight(
+            assignments = listOf(DayClusterAssignment("2026-01-01", 0, "Cluster0", 0.1f)),
+            clusterCount = 1,
+            strategyName = "KMeans",
+            strategyVersion = "2.0",
+            iterations = 3,
+            inertia = 1.5,
+            converged = true
+        )
+        val summary = ExperimentOutputSummarizer.summarize("KMeans", insight)
+        assertEquals(3, summary.details["iterations"])
+        assertEquals(1.5, summary.details["inertia"])
+        assertEquals(true, summary.details["converged"])
+    }
+
+    @Test
+    fun dayClusterInsight_omitsKMeansDiagnosticsWhenNull() {
+        val insight = DayClusterInsight(
+            assignments = listOf(DayClusterAssignment("2026-01-01", 0, "BalancedDay", 0f)),
+            clusterCount = 1,
+            strategyName = "HeuristicRules",
+            strategyVersion = "2.0"
+        )
+        val summary = ExperimentOutputSummarizer.summarize("HeuristicRules", insight)
+        assertFalse(summary.details.containsKey("iterations"))
+        assertFalse(summary.details.containsKey("inertia"))
+        assertFalse(summary.details.containsKey("converged"))
+    }
+
+    @Test
     fun correlationInsight_pairAndRuleCounts() {
         val insight = CorrelationInsight(
             pairwiseCorrelations = listOf(

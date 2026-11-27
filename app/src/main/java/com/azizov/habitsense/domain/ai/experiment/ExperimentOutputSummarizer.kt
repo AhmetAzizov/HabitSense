@@ -38,15 +38,19 @@ object ExperimentOutputSummarizer {
                 val labelCounts = result.assignments
                     .groupingBy { it.label }
                     .eachCount()
+                val details = buildMap<String, Any> {
+                    put("assignmentCount", result.assignments.size)
+                    put("clusterCount", result.clusterCount)
+                    put("labelCounts", labelCounts)
+                    result.iterations?.let { put("iterations", it) }
+                    result.inertia?.let { put("inertia", it) }
+                    result.converged?.let { put("converged", it) }
+                }
                 ExperimentOutputSummary(
                     resultType = "DayClusterInsight",
                     resolvedStrategyName = resolved,
                     fallbackUsed = resolved != strategyName,
-                    details = mapOf(
-                        "assignmentCount" to result.assignments.size,
-                        "clusterCount" to result.clusterCount,
-                        "labelCounts" to labelCounts
-                    )
+                    details = details
                 )
             }
 

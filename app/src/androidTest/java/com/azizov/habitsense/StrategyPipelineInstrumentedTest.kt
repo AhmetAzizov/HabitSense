@@ -19,6 +19,7 @@ import com.azizov.habitsense.domain.ai.experiment.ExperimentContext
 import com.azizov.habitsense.domain.ai.experiment.PerformanceProbe
 import com.azizov.habitsense.domain.ai.experiment.StrategyExecutor
 import com.azizov.habitsense.domain.ai.experiment.StrategyTask
+import com.azizov.habitsense.domain.ai.SpendThreshold
 import com.azizov.habitsense.domain.ai.baseline.HeuristicDayClusterer
 import com.azizov.habitsense.domain.ai.complex.TfliteHabitPredictor
 import com.azizov.habitsense.domain.ai.dataset.HabitPredictionDatasetBuilder
@@ -152,6 +153,8 @@ class StrategyPipelineInstrumentedTest {
         val clusters = strategyFactory.dayClusterer(StrategyMode.COMPLEX).cluster(dailyRange, habitIds)
         assertEquals(dailyRange.size, clusters.assignments.size)
         assertTrue(clusters.assignments.all { it.clusterId >= 0 })
+        assertNotNull(clusters.iterations)
+        assertEquals(true, clusters.converged)
 
         val rules = strategyFactory.correlationAnalyzer(StrategyMode.COMPLEX).analyze(dailyRange, habitIds)
         assertNotNull(rules.associationRules)
@@ -305,11 +308,17 @@ class StrategyPipelineInstrumentedTest {
         )
 
         val dailyRange = dailyDataRepository.buildDailyDataRange("2026-01-01", "2026-03-31")
+        val clustered = clusterer.cluster(dailyRange, habitIds)
+        val labelsByDate = clustered.assignments.associate { it.dateString to it.label }
+        val threshold = SpendThreshold.highSpendThreshold(dailyRange)
         dailyRange.forEach { day ->
             val mood = day.mood
-            if (mood != null && mood >= 4 && day.expenseTotal < 50 && day.activeHabitCompletionRate() >= 0.7f) {
-                val label = clusterer.cluster(listOf(day), habitIds).assignments.single().label
-                assertEquals("BalancedDay", label)
+            if (
+                mood != null && mood >= 4 &&
+                !SpendThreshold.isHighSpend(day, threshold) &&
+                day.activeHabitCompletionRate() >= 0.7f
+            ) {
+                assertEquals("BalancedDay", labelsByDate.getValue(day.dateString))
             }
         }
     }

@@ -86,7 +86,7 @@ internal class SyntheticBehaviorEngine(
         return List(expenseCount) {
             val raw = config.minExpenseAmount +
                 random.nextDouble() * (config.maxExpenseAmount - config.minExpenseAmount)
-            (raw * moodStress).coerceAtMost(config.maxExpenseAmount * config.expenseLowMoodBoost)
+            (raw * moodStress).coerceAtMost(config.maxExpenseAmount * maxOf(1f, config.expenseLowMoodBoost))
         }
     }
 

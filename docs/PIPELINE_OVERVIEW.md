@@ -34,15 +34,15 @@ DailyDataRepository  →  one DailyData per dateString (active habits, mood, exp
 | `getHabitIds()` | All habit IDs currently in Room (`habitDao.getAll()`). Used to loop “which habits exist in the app.” Order is not part of the ML contract. |
 | `DailyData.activeHabitIds` | Per-day subset that existed on that `dateString`. Used for misses vs not-created-yet and for active-aware rates/features. |
 
-Feature vectors come from **method-specific builders** (`HabitPredictionFeatureBuilder`, `ClusteringFeatureBuilder`), not from a single all-habits vector on `DailyData`. Schemas live in `FeatureSchema.kt` as `HabitPredictionFeatureSchema` (49-dim, v2: 42 history values + target weekday one-hot) and `ClusteringFeatureSchema` (6-dim).
+Feature vectors come from **method-specific builders** (`HabitPredictionFeatureBuilder`, `ClusteringFeatureBuilder`), not from a single all-habits vector on `DailyData`. Schemas live in `FeatureSchema.kt` as `HabitPredictionFeatureSchema` (49-dim, v2: 42 history values + target weekday one-hot) and `ClusteringFeatureSchema` (4-dim, v2: mood, expense total, expense count, active-habit completion rate; z-scored per run for K-Means).
 
 ## Six strategies (same inputs, different algorithms)
 
 | Task | BASELINE | COMPLEX |
 |------|----------|---------|
 | Tomorrow habit completion | Moving average (7-day window) | TFLite on 49-dim v2 features (`habit_predictor.tflite` + `habit_predictor_metadata.json`) |
-| Day “types” | Fixed rules (`BalancedDay`, …) | K-Means on 6-dim daily vector |
-| Relationships | Spearman correlations | Apriori-style association rules |
+| Day “types” | Fixed rules (`BalancedDay`, …); high spend = above median daily spend in range | K-Means (k=4, seeded k-means++) on 4 standardized behaviour features (ClusteringFeatureSchema v2) |
+| Relationships | Spearman rank correlations (pairwise deletion for mood; skips `habit_completion_rate` vs individual habits) | Apriori 1-to-1 rules with per-rule denominators (only days both variables observed), `minLift` 1.1; high spend uses same median as heuristic |
 
 **Strategy call shape (what Insights will do):**
 

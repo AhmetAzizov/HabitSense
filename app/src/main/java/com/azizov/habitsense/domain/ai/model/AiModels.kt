@@ -25,14 +25,20 @@ data class DayClusterInsight(
     val assignments: List<DayClusterAssignment>,
     val clusterCount: Int,
     val strategyName: String,
-    val strategyVersion: String
+    val strategyVersion: String,
+    /** Centroids in standardized feature space (ClusteringFeatureSchema order); empty for rule-based clusterers. */
+    val centroids: List<List<Float>> = emptyList(),
+    val inertia: Double? = null,
+    val iterations: Int? = null,
+    val converged: Boolean? = null
 )
 
 data class CorrelationPair(
     val variableA: String,
     val variableB: String,
     val coefficient: Float,
-    val strengthLabel: String
+    val strengthLabel: String,
+    val sampleSize: Int = 0
 )
 
 data class AssociationRule(
@@ -40,7 +46,8 @@ data class AssociationRule(
     val consequent: List<String>,
     val support: Float,
     val confidence: Float,
-    val lift: Float
+    val lift: Float,
+    val sampleSize: Int = 0
 )
 
 data class CorrelationInsight(

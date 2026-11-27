@@ -81,13 +81,12 @@ class StaggeredHabitFeatureTest {
 
     @Test
     fun clusteringFeatures_ignoreHabitsThatDidNotExistYet() {
-        val first = ClusteringFeatureBuilder().build(timeline[0])
-        val second = ClusteringFeatureBuilder().build(timeline[1])
+        val built = ClusteringFeatureBuilder().buildAll(timeline)
+        val first = built[0]
+        val second = built[1]
 
         assertEquals(1f, first[cluster("active_habit_completion_rate")], 0.0001f)
-        assertEquals(1f / ClusteringFeatureSchema.ACTIVE_HABIT_COUNT_NORMALIZER, first[cluster("active_habit_count_norm")], 0.0001f)
         assertEquals(0.5f, second[cluster("active_habit_completion_rate")], 0.0001f)
-        assertEquals(2f / ClusteringFeatureSchema.ACTIVE_HABIT_COUNT_NORMALIZER, second[cluster("active_habit_count_norm")], 0.0001f)
 
         val insight = KMeansDayClusterer(k = 2).cluster(timeline, habitIds)
         assertEquals(timeline.size, insight.assignments.size)
@@ -133,7 +132,7 @@ class StaggeredHabitFeatureTest {
                 habitCompletionById = mapOf(1L to true, 2L to true)
             )
         )
-        val insight = AprioriCorrelationAnalyzer(minSupport = 0f, minConfidence = 0f)
+        val insight = AprioriCorrelationAnalyzer(minSupport = 0f, minConfidence = 0f, minLift = 0f)
             .analyze(days, habitIds)
         val items = insight.associationRules.flatMap { it.antecedent + it.consequent }
 

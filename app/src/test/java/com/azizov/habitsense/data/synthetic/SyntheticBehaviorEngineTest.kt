@@ -194,6 +194,89 @@ class SyntheticBehaviorEngineTest {
         }
     }
 
+    private fun expenseEngine(
+        config: SyntheticDataConfig,
+        seed: Long
+    ): SyntheticBehaviorEngine {
+        val noHabits = emptyList<HabitEntity>()
+        return SyntheticBehaviorEngine(
+            config,
+            SyntheticBehaviorEngine.buildHabitProfiles(noHabits, config, Random(0)),
+            Random(seed)
+        )
+    }
+
+    private fun simulateExpenseDays(
+        engine: SyntheticBehaviorEngine,
+        config: SyntheticDataConfig
+    ): List<Pair<Int?, Double>> {
+        val noHabits = emptyList<HabitEntity>()
+        return DateStringUtils.datesBetweenInclusive(config.startDate, config.endDate).map { date ->
+            val simulated = engine.simulateDay(date, noHabits)
+            val total = simulated.expenseAmounts.sum()
+            simulated.mood to total
+        }
+    }
+
+    @Test
+    fun enriched_zeroLowMoodBoost_keepsExpensesInConfiguredRange() {
+        val expenseConfig = config.copy(
+            startDate = "2026-01-01",
+            endDate = "2026-12-31",
+            moodLogProbability = 1f,
+            expenseDayProbability = 1f,
+            expenseLowMoodBoost = 0f
+        )
+        val engine = expenseEngine(expenseConfig, seed = 1L)
+        val allAmounts = mutableListOf<Double>()
+        val noHabits = emptyList<HabitEntity>()
+        DateStringUtils.datesBetweenInclusive(expenseConfig.startDate, expenseConfig.endDate).forEach { date ->
+            engine.simulateDay(date, noHabits).expenseAmounts.forEach { allAmounts += it }
+        }
+        assertTrue(allAmounts.isNotEmpty())
+        assertTrue(allAmounts.any { it > 0 })
+        allAmounts.forEach { amount ->
+            assertTrue("amount $amount", amount in expenseConfig.minExpenseAmount..expenseConfig.maxExpenseAmount)
+        }
+    }
+
+    @Test
+    fun enriched_lowMood_raisesMeanDailySpend() {
+        val expenseConfig = config.copy(
+            startDate = "2026-01-01",
+            endDate = "2026-12-31",
+            moodLogProbability = 1f,
+            expenseDayProbability = 1f
+        )
+        (1L..5L).forEach { seed ->
+            val engine = expenseEngine(expenseConfig, seed)
+            val days = simulateExpenseDays(engine, expenseConfig)
+            val lowMood = days.filter { (mood, _) -> mood != null && mood <= 2 }.map { it.second }
+            val highMood = days.filter { (mood, _) -> mood != null && mood >= 3 }.map { it.second }
+            val meanLow = lowMood.average()
+            val meanHigh = highMood.average()
+            assertTrue("seed=$seed low=$meanLow high=$meanHigh", meanLow > meanHigh)
+        }
+    }
+
+    @Test
+    fun enriched_defaultBoost_capUnchanged() {
+        val expenseConfig = config.copy(
+            startDate = "2026-01-01",
+            endDate = "2026-12-31",
+            moodLogProbability = 1f,
+            expenseDayProbability = 1f
+        )
+        val engine = expenseEngine(expenseConfig, seed = 42L)
+        val cap = expenseConfig.maxExpenseAmount * 1.35
+        val noHabits = emptyList<HabitEntity>()
+        DateStringUtils.datesBetweenInclusive(expenseConfig.startDate, expenseConfig.endDate).forEach { date ->
+            engine.simulateDay(date, noHabits).expenseAmounts.forEach { amount ->
+                assertTrue("amount $amount exceeds cap $cap", amount <= cap + 1e-4)
+            }
+        }
+    }
+
     private fun lag1Correlation(values: List<Int>): Float {
         require(values.size >= 3)
         val x = values.dropLast(1).map { it.toFloat() }

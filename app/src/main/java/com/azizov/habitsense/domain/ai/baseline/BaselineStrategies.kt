@@ -3,6 +3,7 @@ package com.azizov.habitsense.domain.ai.baseline
 import com.azizov.habitsense.domain.ai.CorrelationAnalyzer
 import com.azizov.habitsense.domain.ai.DayClusterer
 import com.azizov.habitsense.domain.ai.HabitPredictor
+import com.azizov.habitsense.domain.ai.SpendThreshold
 import com.azizov.habitsense.domain.ai.model.AssociationRule
 import com.azizov.habitsense.domain.ai.model.CorrelationInsight
 import com.azizov.habitsense.domain.ai.model.CorrelationPair
@@ -49,23 +50,26 @@ class MovingAverageHabitPredictor(
     }
 }
 
+/**
+ * Rule-based day labels. High-spend uses the median daily [DailyData.expenseTotal] of the input [dailyData].
+ */
 class HeuristicDayClusterer : DayClusterer {
     override val strategyName: String = "HeuristicRules"
-    override val strategyVersion: String = "1.0"
+    override val strategyVersion: String = "2.0"
 
     override fun cluster(
         dailyData: List<DailyData>,
         habitIds: List<Long>
     ): DayClusterInsight {
+        val spendThreshold = SpendThreshold.highSpendThreshold(dailyData)
         val assignments = dailyData.map { day ->
             val completionRate = day.activeHabitCompletionRate()
             val mood = day.mood ?: 3
-            val spend = day.expenseTotal
 
             val (clusterId, label) = when {
-                mood >= 4 && spend < 50 && completionRate >= 0.7f ->
+                mood >= 4 && !SpendThreshold.isHighSpend(day, spendThreshold) && completionRate >= 0.7f ->
                     0 to "BalancedDay"
-                mood <= 2 || spend > 150 ->
+                mood <= 2 || SpendThreshold.isHighSpend(day, spendThreshold) ->
                     1 to "StressedSpendingDay"
                 completionRate >= 0.8f ->
                     2 to "ProductiveDay"
@@ -92,7 +96,9 @@ class HeuristicDayClusterer : DayClusterer {
 
 class SpearmanCorrelationAnalyzer : CorrelationAnalyzer {
     override val strategyName: String = "SpearmanRank"
-    override val strategyVersion: String = "1.0"
+    override val strategyVersion: String = "2.0"
+
+    private val habitIdVariable = Regex("habit_\\d+")
 
     override fun analyze(
         dailyData: List<DailyData>,
@@ -113,6 +119,12 @@ class SpearmanCorrelationAnalyzer : CorrelationAnalyzer {
             for (j in i + 1 until variableSeries.size) {
                 val seriesA = variableSeries[i]
                 val seriesB = variableSeries[j]
+                val names = setOf(seriesA.name, seriesB.name)
+                if (names.contains("habit_completion_rate") &&
+                    (habitIdVariable.matches(seriesA.name) || habitIdVariable.matches(seriesB.name))
+                ) {
+                    continue
+                }
                 val sharedDates = seriesA.valuesByDate.keys.intersect(seriesB.valuesByDate.keys)
                 if (sharedDates.size < 3) continue
 
@@ -123,7 +135,8 @@ class SpearmanCorrelationAnalyzer : CorrelationAnalyzer {
                     variableA = seriesA.name,
                     variableB = seriesB.name,
                     coefficient = coefficient,
-                    strengthLabel = strengthLabel(coefficient)
+                    strengthLabel = strengthLabel(coefficient),
+                    sampleSize = sharedDates.size
                 )
             }
         }
@@ -147,7 +160,9 @@ class SpearmanCorrelationAnalyzer : CorrelationAnalyzer {
         val series = mutableListOf<Series>()
         series += Series(
             name = "mood",
-            valuesByDate = dailyData.associate { it.dateString to (it.mood ?: 3).toFloat() }
+            valuesByDate = dailyData.mapNotNull { day ->
+                day.mood?.let { day.dateString to it.toFloat() }
+            }.toMap()
         )
         series += Series(
             name = "expense_total",
