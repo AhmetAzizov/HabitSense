@@ -7,6 +7,7 @@ import com.azizov.habitsense.domain.util.DateStringUtils
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotEquals
+import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -122,6 +123,11 @@ class BaselineAndComplexStrategyTest {
             it.variableA == "mood" && it.variableB == "expense_total"
         }
         assertTrue(moodExpense.coefficient > 0.8f)
+        assertNotNull(moodExpense.pValue)
+        assertTrue(moodExpense.pValue!! < 0.05)
+        insight.pairwiseCorrelations.forEach { pair ->
+            pair.pValue?.let { p -> assertTrue(p in 0.0..1.0) }
+        }
     }
 
     @Test

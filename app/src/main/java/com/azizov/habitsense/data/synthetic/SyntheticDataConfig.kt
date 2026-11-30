@@ -28,6 +28,3 @@ data class SyntheticDataConfig(
     /** Days between each default habit's [HabitEntity.createdAtDateString]; 0 = all on [startDate]. */
     val habitCreationStaggerDays: Int = 14
 )
-
-
-// TODO: ask if we can create separate config for both INDEPENDENT and ENRICHED

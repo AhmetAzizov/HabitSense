@@ -1,6 +1,7 @@
 package com.azizov.habitsense.domain.ai.baseline
 
 import com.azizov.habitsense.domain.ai.CorrelationAnalyzer
+import com.azizov.habitsense.domain.ai.Statistics
 import com.azizov.habitsense.domain.ai.DayClusterer
 import com.azizov.habitsense.domain.ai.HabitPredictor
 import com.azizov.habitsense.domain.ai.SpendThreshold
@@ -96,7 +97,7 @@ class HeuristicDayClusterer : DayClusterer {
 
 class SpearmanCorrelationAnalyzer : CorrelationAnalyzer {
     override val strategyName: String = "SpearmanRank"
-    override val strategyVersion: String = "2.0"
+    override val strategyVersion: String = "2.1"
 
     private val habitIdVariable = Regex("habit_\\d+")
 
@@ -136,7 +137,8 @@ class SpearmanCorrelationAnalyzer : CorrelationAnalyzer {
                     variableB = seriesB.name,
                     coefficient = coefficient,
                     strengthLabel = strengthLabel(coefficient),
-                    sampleSize = sharedDates.size
+                    sampleSize = sharedDates.size,
+                    pValue = Statistics.spearmanPValue(coefficient.toDouble(), sharedDates.size)
                 )
             }
         }

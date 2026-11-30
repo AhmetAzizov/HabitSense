@@ -19,6 +19,5 @@ object SpendThreshold {
         }
     }
 
-    /** A day is high-spend when its total is strictly above [threshold]. */
     fun isHighSpend(day: DailyData, threshold: Double): Boolean = day.expenseTotal > threshold
 }

@@ -119,6 +119,48 @@ adb pull /sdcard/Android/data/com.azizov.habitsense/files/experiment_exports/exp
 
 `StrategyExecutor` records **runtime and memory** per run; the harness records **prediction quality**. They complement each other.
 
+## Evaluation (clustering and correlation)
+
+`ClusteringCorrelationEvaluationInstrumentedTest` scores baseline and complex clustering and correlation on the same ENRICHED calendar as habit prediction (seeds 101–110, `2026-01-01`..`2026-12-31`).
+
+**Planted effects** (in the synthetic generator):
+
+| Effect | Meaning | Control scenario |
+|--------|---------|------------------|
+| `MOOD_COMPLETION` | Higher mood raises habit completion | `no-mood-completion` (`moodLinkedCompletionStrength = 0`) |
+| `LOW_MOOD_SPEND` | Lower mood raises daily spending | `no-low-mood-spend` (`expenseLowMoodBoost = 0`) |
+
+Weekday offset and streak bonuses exist in the generator but are **not scored**: neither Spearman nor Apriori exposes weekday or previous-day variables.
+
+**Detection rules**
+
+- **Spearman** (v2.1, Fisher *z* on |ρ| with variance correction `1.06/(n−3)`, two-sided normal approximation): effect detected when coefficient has the expected sign and `pValue < 0.05`.
+- **Apriori** (default thresholds): rule items match the expected pair in either direction (`mood_high`↔`habit_*_done`, `mood_low`↔`habit_*_miss`, or `mood_low`↔`spend_high` / `mood_high`↔`spend_low`).
+
+In the `full` scenario, summary lines are **detection rates**. In a control scenario, the switched-off effect’s line is a **false-detection rate** (e.g. `LOW_MOOD_SPEND seeds=0/10` under `no-low-mood-spend`).
+
+**Clustering quality** (Heuristic + K-Means, `full` only): mean silhouette in the shared standardized 4-D space (`ClusteringFeatureBuilder.buildStandardized`), label shares, largest label share; K-Means iterations and convergence from `outputSummaryJson`.
+
+**On device (Mac):**
+
+```bash
+export JAVA_HOME="/Applications/Android Studio.app/Contents/jbr/Contents/Home"
+./gradlew :app:connectedDebugAndroidTest \
+  -Pandroid.testInstrumentationRunnerArguments.class=com.azizov.habitsense.ClusteringCorrelationEvaluationInstrumentedTest
+adb logcat -d -s HabitSenseEval4
+```
+
+Export: timestamped `Downloads/HabitSense/cluster_correlation_runs_<yyyyMMdd_HHmmss>.csv` (plus app-private `experiment_exports/cluster_correlation_runs.csv`).
+
+**Measured summary (2026-11-28, device run)**
+
+| Method | MOOD_COMPLETION (full) | LOW_MOOD_SPEND seeds (full) | MOOD_COMPLETION (no-mood-completion) | LOW_MOOD_SPEND (no-low-mood-spend) | Silhouette mean ± SD | Largest label share |
+|--------|------------------------|-----------------------------|--------------------------------------|-----------------------------------|----------------------|---------------------|
+| SpearmanRank | 17/40 | 9/10 | 1/40 (control) | 0/10 (control) | — | — |
+| AprioriRuleMining | 8/40 | 7/10 | 1/40 (control) | 0/10 (control) | — | — |
+| HeuristicRules | — | — | — | — | 0.1076 ± 0.0273 | 0.6014 |
+| KMeans | — | — | — | — | 0.2767 ± 0.0133 | 0.3614 (converged 10/10, mean 9.4 iter) |
+
 ## What androidTest proves today
 
 | Level | Meaning |
@@ -126,7 +168,7 @@ adb pull /sdcard/Android/data/com.azizov.habitsense/files/experiment_exports/exp
 | **Smoke** | Strategies run; TFLite loads; experiment row inserted. |
 | **Correctness** | Dataset labels match Room; moving average matches hand calculation; heuristic rules match days that satisfy them; multi-day prediction accuracy is above 0.55 on seeded enriched data (a smoke check only: always predicting "complete" passes it, so quality claims come from `PredictionEvaluationInstrumentedTest`); a habit created later stays inactive on earlier dates even if a log exists. |
 
-androidTest is a **safety net** for pipeline semantics. The only numerical baseline-vs-complex table so far is for habit prediction (`PredictionEvaluationInstrumentedTest` + Logcat `HabitSenseEval`); clustering and correlation have no quality tables yet.
+androidTest is a **safety net** for pipeline semantics. Numerical baseline-vs-complex tables: habit prediction (`PredictionEvaluationInstrumentedTest`, Logcat `HabitSenseEval`) and clustering/correlation planted-effect recovery (`ClusteringCorrelationEvaluationInstrumentedTest`, Logcat `HabitSenseEval4`).
 
 ## Typical real-user flow (what UI will mirror)
 

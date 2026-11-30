@@ -38,7 +38,8 @@ data class CorrelationPair(
     val variableB: String,
     val coefficient: Float,
     val strengthLabel: String,
-    val sampleSize: Int = 0
+    val sampleSize: Int = 0,
+    val pValue: Double? = null
 )
 
 data class AssociationRule(
