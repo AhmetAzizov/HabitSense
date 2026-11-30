@@ -27,6 +27,19 @@ DailyDataRepository  →  one DailyData per dateString (active habits, mood, exp
 
 `DailyDataRepository` builds `activeHabitIds` per day from habit creation dates; it does not embed a global habit ordering.
 
+## Data-layer rules (for UI)
+
+| Action | DAO call |
+|--------|----------|
+| Create habit | `HabitDao.insert` (new row; autogenerate id) |
+| Edit habit name / metadata | `HabitDao.update` — never re-`insert` with an existing id |
+| Remove habit | `HabitDao.deleteById` — habit_logs CASCADE away |
+| Set today's completion | `HabitLogDao.insert` with REPLACE on `habitId + dateString` |
+| Set today's mood | `MoodLogDao.insert` with REPLACE on `dateString` |
+| TFLite predictor | One instance cached in `StrategyFactory`; call `strategyFactory.close()` only at app/process teardown — do not close predictors returned by `habitPredictor` |
+
+**Future work:** habit archiving via an `archivedAtDateString` (keep history, mark inactive after that date without deleting logs).
+
 ## Habit IDs vs active habits
 
 | API | Role |

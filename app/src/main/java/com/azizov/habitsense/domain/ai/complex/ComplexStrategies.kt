@@ -41,6 +41,8 @@ class TfliteHabitPredictor(
         require(windowDays == HabitPredictionFeatureSchema.WINDOW_DAYS) { "windowDays must match the model schema" }
     }
 
+    @Volatile private var closed = false
+
     private val loadResult: LoadResult = load(context)
     private val interpreter: Interpreter? = loadResult.interpreter
     val isModelLoaded: Boolean get() = interpreter != null
@@ -92,6 +94,7 @@ class TfliteHabitPredictor(
         targetDateString: String,
         habitIds: List<Long>
     ): HabitPredictionInsight {
+        check(!closed) { "TfliteHabitPredictor is closed" }
         val trailing = history.takeLast(windowDays)
         val model = interpreter
         if (history.size < HabitPredictionFeatureSchema.MIN_HISTORY_DAYS || model == null) {
@@ -155,6 +158,8 @@ class TfliteHabitPredictor(
     }
 
     override fun close() {
+        if (closed) return
+        closed = true
         interpreter?.close()
     }
 }

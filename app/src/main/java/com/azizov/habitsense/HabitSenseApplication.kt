@@ -21,6 +21,7 @@ class HabitSenseApplication : Application() {
     lateinit var syntheticDataGenerator: SyntheticDataGenerator
         private set
 
+    /** Process-lifetime owner of the TFLite interpreter. */
     lateinit var strategyFactory: StrategyFactory
         private set
 

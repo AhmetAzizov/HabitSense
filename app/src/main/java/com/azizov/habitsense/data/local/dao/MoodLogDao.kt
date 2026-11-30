@@ -9,6 +9,7 @@ import kotlinx.coroutines.flow.Flow
 
 @Dao
 interface MoodLogDao {
+    /** REPLACE upserts by dateString — sets this day's mood without affecting other rows. */
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun insert(log: MoodLogEntity): Long
 

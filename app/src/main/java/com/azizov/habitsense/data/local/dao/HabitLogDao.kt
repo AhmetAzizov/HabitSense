@@ -9,6 +9,7 @@ import kotlinx.coroutines.flow.Flow
 
 @Dao
 interface HabitLogDao {
+    /** REPLACE upserts by habitId+dateString — sets this day's completion without affecting other rows. */
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun insert(log: HabitLogEntity): Long
 

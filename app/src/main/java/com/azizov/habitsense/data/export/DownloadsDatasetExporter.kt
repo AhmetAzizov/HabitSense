@@ -6,6 +6,7 @@ import android.content.Context
 import android.os.Build
 import android.os.Environment
 import android.provider.MediaStore
+import androidx.annotation.RequiresApi
 import java.io.File
 
 data class DownloadsCopyResult(
@@ -44,6 +45,7 @@ class DownloadsDatasetExporter(private val context: Context) {
         )
     }
 
+    @RequiresApi(Build.VERSION_CODES.Q)
     private fun copyViaMediaStore(displayName: String, mimeType: String, sourceFile: File) {
         val resolver = context.contentResolver
         deleteExistingDownload(displayName)

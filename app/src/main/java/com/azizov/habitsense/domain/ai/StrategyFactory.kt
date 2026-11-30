@@ -13,10 +13,24 @@ enum class StrategyMode {
     COMPLEX
 }
 
-class StrategyFactory(private val context: Context) {
+/**
+ * Owns the single TfliteHabitPredictor (and its native interpreter). Callers must not close predictors
+ * returned by [habitPredictor]; call [close] on the factory instead.
+ */
+class StrategyFactory(private val context: Context) : AutoCloseable {
+    private var tflitePredictor: TfliteHabitPredictor? = null
+
+    @Synchronized
     fun habitPredictor(mode: StrategyMode): HabitPredictor = when (mode) {
         StrategyMode.BASELINE -> MovingAverageHabitPredictor()
-        StrategyMode.COMPLEX -> TfliteHabitPredictor(context)
+        StrategyMode.COMPLEX -> tflitePredictor ?: TfliteHabitPredictor(context).also { tflitePredictor = it }
+    }
+
+    /** Closes the cached TFLite predictor; a later COMPLEX request creates a fresh one. */
+    @Synchronized
+    override fun close() {
+        tflitePredictor?.close()
+        tflitePredictor = null
     }
 
     fun dayClusterer(mode: StrategyMode): DayClusterer = when (mode) {

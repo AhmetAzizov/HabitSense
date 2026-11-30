@@ -77,6 +77,7 @@ Complex implementations:
 
 Switching:
 - `StrategyFactory` + `StrategyMode.BASELINE|COMPLEX`
+- `StrategyFactory` caches and owns the TFLite predictor; close the factory, not the predictor
 
 Performance tracking (`domain/ai/experiment/`):
 - `PerformanceProbe` captures execution time/memory
@@ -89,6 +90,7 @@ Performance tracking (`domain/ai/experiment/`):
 - Insights tab: thesis intelligence screen (predictions, clusters, correlations, advice)
 
 ## Implementation Rules for Future Work
+- Edit habits with `HabitDao.update`, never re-insert (REPLACE would cascade-delete logs)
 - Do not break `dateString` grouping semantics
 - Do not treat a habit as missed before its `createdAtDateString`
 - Keep analytics decoupled from ViewModels (domain inputs/outputs only)

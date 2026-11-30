@@ -75,6 +75,7 @@ class StrategyPipelineInstrumentedTest {
 
     @After
     fun tearDown() {
+        strategyFactory.close()
         database.close()
     }
 
@@ -148,7 +149,6 @@ class StrategyPipelineInstrumentedTest {
         )
         assertEquals(habitIds.size, prediction.predictions.size)
         assertTrue(prediction.predictions.all { it.probabilityComplete in 0f..1f })
-        tflitePredictor.close()
 
         val clusters = strategyFactory.dayClusterer(StrategyMode.COMPLEX).cluster(dailyRange, habitIds)
         assertEquals(dailyRange.size, clusters.assignments.size)
@@ -203,7 +203,6 @@ class StrategyPipelineInstrumentedTest {
         assertEquals(execution.runId, logged.id)
         assertEquals(startDate, logged.inputStartDate)
         assertEquals(DateStringUtils.minusDays(endDate, 1), logged.inputEndDate)
-        predictor.close()
     }
 
     @Test
@@ -235,7 +234,6 @@ class StrategyPipelineInstrumentedTest {
         }
         val logged = database.experimentRunDao().getAll().first()
         assertNotNull(logged.nativeHeapDeltaKb)
-        predictor.close()
     }
 
     // --- Correctness: matches intended semantics ---
@@ -381,8 +379,6 @@ class StrategyPipelineInstrumentedTest {
             "TFLite balanced accuracy must beat 0.5 (got ${m.balancedAccuracy})",
             m.balancedAccuracy > 0.5f
         )
-
-        complexPredictor.close()
     }
 
     @Test
@@ -400,8 +396,6 @@ class StrategyPipelineInstrumentedTest {
         val full = predictor.predict(days.take(7), "2026-01-08", habitIds)
         assertEquals(predictor.strategyName, full.strategyName)
         assertTrue(full.fallbackHabitIds.isEmpty())
-
-        predictor.close()
     }
 
     @Test
