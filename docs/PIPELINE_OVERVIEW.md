@@ -27,6 +27,22 @@ DailyDataRepository  →  one DailyData per dateString (active habits, mood, exp
 
 `DailyDataRepository` builds `activeHabitIds` per day from habit creation dates; it does not embed a global habit ordering.
 
+**No log = missed.** For an active habit, a day without a `habit_logs` row is `false` (missed), not `null`. Synthetic data logs every active habit every day, so this only shows up with real usage: today before the user logs, and days the app was not opened, count as misses. Insights should therefore predict with history strictly before the target day, and clustering/correlation ranges should end yesterday (or the UI should say today is partial).
+
+`buildDailyDataRange(start, end)` returns one contiguous entry per calendar day (empty days included) and throws if `start > end`. Use `DateStringUtils.format(LocalDate.now())` for today's `dateString` (device local time).
+
+## Room tables (DB version 2)
+
+| Table | Key / constraint | Notes |
+|-------|------------------|-------|
+| `habits` | `id` autogen | `name`, `createdAtDateString` |
+| `habit_logs` | unique `habitId + dateString`; FK → `habits.id` CASCADE | `completed: Boolean` |
+| `mood_logs` | unique `dateString` | `mood` 1..5 (not enforced by Room; UI must clamp) |
+| `expense_logs` | `id` autogen, index on `dateString` | many rows per day; `amount`, optional `note` |
+| `experiment_runs` | `id` autogen | one row per `StrategyExecutor` run |
+
+App wiring: `HabitSenseApplication` exposes `database`, `dailyDataRepository`, `strategyFactory`, `strategyExecutor`. `SyntheticDataGenerator` and `HabitPredictionDatasetRepository` are built only inside instrumented tests. DAOs expose `observe*` Flows for reactive screens.
+
 ## Data-layer rules (for UI)
 
 | Action | DAO call |
@@ -36,7 +52,14 @@ DailyDataRepository  →  one DailyData per dateString (active habits, mood, exp
 | Remove habit | `HabitDao.deleteById` — habit_logs CASCADE away |
 | Set today's completion | `HabitLogDao.insert` with REPLACE on `habitId + dateString` |
 | Set today's mood | `MoodLogDao.insert` with REPLACE on `dateString` |
+| Add expense | `ExpenseLogDao.insert` (new row each time) |
 | TFLite predictor | One instance cached in `StrategyFactory`; call `strategyFactory.close()` only at app/process teardown — do not close predictors returned by `habitPredictor` |
+
+**Missing DAO operations the UI will need:** there is no delete for a single habit log, mood log, or expense, and no expense update. Add them as plain `@Query DELETE ... WHERE id = :id` / `@Update` methods when the Today tab needs undo/edit.
+
+**Schema changes wipe data.** `DatabaseProvider` uses `fallbackToDestructiveMigration`, so any entity change (and the version bump it needs) drops all tables. That is fine for synthetic data; before collecting real-user data, add a Room `Migration` instead.
+
+**Synthetic seeding wipes habits and logs.** `SyntheticDataConfig.clearExistingData = true` deletes all habits, habit/mood/expense logs (not `experiment_runs`). Running instrumented tests on a phone therefore erases real data in the app's database; do not wire `SyntheticDataGenerator` into the product UI.
 
 **Future work:** habit archiving via an `archivedAtDateString` (keep history, mark inactive after that date without deleting logs).
 
@@ -64,6 +87,22 @@ Feature vectors come from **method-specific builders** (`HabitPredictionFeatureB
 3. **Predict:** `history` = days strictly before `targetDateString` (TFLite needs at least 7 prior days or it falls back to moving average); `habitPredictor.predict(history, targetDateString, habitIds)`.
 4. **Cluster:** `dayClusterer.cluster(dailyRange, habitIds)` (clusterers use fixed daily features; `habitIds` is for API consistency).
 5. **Correlate:** `correlationAnalyzer.analyze(dailyRange, habitIds)` (inactive days skipped via `completionFor`).
+
+**Threading.** Strategies are plain synchronous functions; call them from `Dispatchers.Default`, never Main. `StrategyExecutor.executeAndLog` runs `block` on the caller's dispatcher and calls `Runtime.gc()` first, so wrap it in `withContext(Dispatchers.Default)` too. The cached TFLite `Interpreter` is not thread-safe, so `TfliteHabitPredictor.predict` and `close` are `@Synchronized`: concurrent COMPLEX predictions queue instead of crashing.
+
+**Strategy names and outputs (what Insights renders)**
+
+| Strategy (`strategyName` / version) | Output details |
+|-------------------------------------|----------------|
+| `MovingAverage` 1.0 | `probabilityComplete` = completion rate over the last 7 history days where the habit was active (0.5 if none); `predictedComplete` at ≥ 0.5 |
+| `TfliteHabitPredictor` 2.0 | Probability from the model; `predictedComplete` at the metadata `decisionThreshold` (0.79). With < 7 history days or a missing/incompatible model, returns `TfliteHabitPredictor(Fallback)` (moving average, 0.5 cut) and lists every habit in `fallbackHabitIds` |
+| `HeuristicRules` 2.0 | Labels checked in order: `BalancedDay` (mood ≥ 4, not high spend, completion ≥ 0.7), `StressedSpendingDay` (mood ≤ 2 or high spend), `ProductiveDay` (completion ≥ 0.8), else `MixedDay`. Missing mood counts as 3. `distanceToCentroid` is always 0 |
+| `KMeans` 2.0 | Labels are `Cluster0..3` with no meaning attached; interpret them from `centroids` (standardized mood, expense total, expense count, completion rate). Exposes `inertia`, `iterations`, `converged` |
+| `SpearmanRank` 2.1 | Variables `mood`, `expense_total`, `expense_count`, `habit_completion_rate`, `habit_<id>` (needs ≥ 3 active days). Needs ≥ 3 days in range and ≥ 3 shared days per pair; `pValue` is null below 4 pairs. `strengthLabel`: Strong ≥ 0.7, Moderate ≥ 0.4, Weak ≥ 0.2, else Negligible |
+| `AprioriRuleMining` 2.0 | Items `habit_<id>_done/_miss`, `mood_high` (≥ 4) / `mood_mid` / `mood_low` (≤ 2), `spend_high/_low`. Defaults: minSupport 0.15, minConfidence 0.6, minLift 1.1. Rules sorted by lift; `pairwiseCorrelations` is empty |
+| `HistoricalRate` 1.0 | Evaluation-only reference, not in `StrategyFactory` |
+
+"High spend" is `expenseTotal` strictly above the median daily total of the input range (days with no expenses count as 0). If most days have no expenses (median 0), the threshold falls back to the median of days with expenses, so a sparse spender's every purchase is not high spend. Synthetic data has expenses on ~75% of days, so the fallback never triggers in the evaluation runs.
 
 **Experiment logging** (`domain/ai/experiment/`): wrap a strategy call in `StrategyExecutor.executeAndLog(ExperimentContext(...), qualityOf = { … }) { … }`. Build `ExperimentContext` with `StrategyTask`, `StrategyMode` (or `null` for reference predictors), `featureSchemaVersion` (`HabitPredictionFeatureSchema.VERSION` for TFLite, `0` for baselines), date range, `inputDayCount`, `habitCount`, and optional `runLabel` for grouped exports.
 
@@ -99,9 +138,47 @@ adb logcat -d -s HabitSenseEval
 
 `PredictionEvaluationInstrumentedTest` seeds Room with ENRICHED data (seeds 101–110), evaluates HistoricalRate / MovingAverage / TFLite from `2026-01-08`, and logs per-seed rows plus a summary.
 
-**v1 before-retrain record.** The run on 2026-11-23 wrote `experiment_runs_20261123_012022.csv` (42-input model, fixed 0.5 threshold, always “complete”). Means (balAcc / AUC / Brier / pComplete): HistoricalRate 0.5024 / 0.5418 / 0.1471 / 0.996, MovingAverage 0.5359 / 0.6488 / 0.1541 / 0.920, TFLite 0.5000 / 0.6530 / 0.1405 / 1.000.
+### Ablation: decision threshold and schema v2 retrain (commit `3721eccb`)
 
-**v2 after-retrain (2026-11-23, seeds 101–110, eval from 2026-01-08, threshold 0.79).** Means: HistoricalRate 0.5024 / 0.5418 / 0.1471 / 0.996, MovingAverage 0.5359 / 0.6488 / 0.1541 / 0.920, TFLite 0.6496 / 0.6793 / 0.1371 / 0.637. TFLite beat MovingAverage on all 10 seeds (balAcc, AUC, Brier). Export + train + eval on device:
+**What changed in `3721eccb`.** `TfliteHabitPredictor` used `predictedComplete = probability >= 0.5f`. It now uses `probability >= decisionThreshold`, read from `habit_predictor_metadata.json` (0.79). The training script picks that threshold by maximizing balanced accuracy on the validation dates (grid 0.05..0.95, step 0.01, ties go to the value closest to 0.5). The same commit also retrained the model: schema v2 adds a target-weekday one-hot (42 → 49 inputs), requires 7 days of history in training/eval/app, trains on seeds 1–20 with a 60/20/20 date split, and replaces the 0.55 accuracy gate with quality gates. The on-device before/after tables therefore mix two changes; the threshold-only effect is isolated by the training-report table below.
+
+**Before** (`experiment_runs_20261123_012022.csv`: v1 model, 42 inputs, fixed 0.5 threshold), means over seeds 101–110:
+
+| Seeds 101–110 | Balanced acc. | AUC | Brier |
+|---|---|---|---|
+| HistoricalRate | 0.5024 | 0.5418 | 0.1471 |
+| MovingAverage | 0.5359 | 0.6488 | 0.1541 |
+| TFLite | 0.5000 | 0.6530 | 0.1405 |
+| TFLite better than MovingAverage (seeds) | 0 of 10 | 6 of 10 | 10 of 10 |
+
+**After** (`experiment_runs_20261123_203155.csv`: v2 model, 49 inputs, threshold 0.79), mean ± SD over seeds 101–110, 1369 habit-day samples per seed, eval from `2026-01-08`, no fallback days:
+
+| Seeds 101–110 | Balanced acc. | AUC | Brier |
+|---|---|---|---|
+| HistoricalRate | 0.5024 ± 0.0065 | 0.5418 ± 0.0245 | 0.1471 ± 0.0172 |
+| MovingAverage | 0.5359 ± 0.0124 | 0.6488 ± 0.0183 | 0.1541 ± 0.0177 |
+| TFLite | 0.6496 ± 0.0165 | 0.6793 ± 0.0164 | 0.1371 ± 0.0141 |
+| TFLite better than MovingAverage (seeds) | 10 of 10 | 10 of 10 | 10 of 10 |
+
+Same runs, other metrics: base rate 0.823; raw accuracy HistoricalRate 0.822, MovingAverage 0.794, TFLite 0.677; predicted-complete share 0.996 / 0.920 / 0.637. Baselines are identical before and after (same data, same code), which confirms that the comparison is fair.
+
+**Threshold-only effect** (`tools/reports/habit_predictor_training_report.json`, same v2 model, seeds 1–20 held-out dates):
+
+| v2 model | Split | Balanced acc. | Accuracy | AUC | Brier | Predicted-complete share |
+|---|---|---|---|---|---|---|
+| threshold 0.5 | validation | 0.5069 | 0.8186 | 0.6909 | 0.1374 | 0.994 |
+| threshold 0.79 | validation | 0.6595 | 0.6835 | 0.6909 | 0.1374 | 0.639 |
+| threshold 0.5 | test | 0.5038 | 0.8165 | 0.6694 | 0.1409 | 0.995 |
+| threshold 0.79 | test | 0.6404 | 0.6707 | 0.6694 | 0.1409 | 0.637 |
+| MovingAverage at 0.5 | test | 0.5455 | 0.7917 | 0.6487 | 0.1573 | 0.916 |
+
+**Interpretation.**
+- AUC and Brier depend only on the probabilities, not on the cut, so the threshold cannot change them. Their gain (AUC 0.6530 → 0.6793, Brier 0.1405 → 0.1371) comes from the retrain and the weekday feature.
+- Balanced accuracy depends only on the cut. About 82% of labels are "complete", so a probability-calibrated model (one trained with log loss) gives almost every sample p > 0.5. At 0.5 it predicts "complete" for 99.5% of samples, so specificity is ≈ 0 and balanced accuracy is ≈ 0.5, even though the model ranks samples better than MovingAverage. Moving the cut to 0.79, near the base rate, makes the model say "miss" for the lowest-ranked 36% of samples. That turns its ranking ability into true negatives: balanced accuracy rises from 0.504 to 0.640 on the test dates with the same weights.
+- Raw accuracy drops (0.82 → 0.68) because the model now gives up majority-class hits to catch misses. That is the intended trade-off for an imbalanced target; raw accuracy rewards the trivial "always complete" rule (HistoricalRate 0.822).
+- No leakage: the threshold was chosen on seeds 1–20 validation dates; seeds 101–110 are separate timelines used only for evaluation.
+
+Export + train + eval on device:
 
 ```bash
 export JAVA_HOME="/Applications/Android Studio.app/Contents/jbr/Contents/Home"
@@ -122,7 +199,7 @@ The same test also writes **experiment_runs** rows:
 | `latency-seed-*` | 20 timed single-day predictions per predictor (nanoseconds + heap deltas; compare latency across predictors) |
 | `eval-seed-*` | One full walk-forward eval per predictor with `qualityMetricsJson` from `toQualityMetrics()` |
 
-Room **resets destructively** when the DB schema version bumps (currently v2). Re-seed the phone with **Seed DB & export dataset** in `MainActivity`, then re-run instrumented tests to regenerate rows.
+Room **resets destructively** when the DB schema version bumps (currently v2). Re-run the instrumented tests to re-seed and regenerate rows; each test seeds its own synthetic data.
 
 Each run copies a timestamped CSV to the phone at `Downloads/HabitSense/experiment_runs_<yyyyMMdd_HHmmss>.csv`. That copy stays when `connectedDebugAndroidTest` uninstalls the app. The app-private copy does not; pull it only if you need that exact path:
 
@@ -179,7 +256,8 @@ Export: timestamped `Downloads/HabitSense/cluster_correlation_runs_<yyyyMMdd_HHm
 | Level | Meaning |
 |-------|--------|
 | **Smoke** | Strategies run; TFLite loads; experiment row inserted. |
-| **Correctness** | Dataset labels match Room; moving average matches hand calculation; heuristic rules match days that satisfy them; multi-day prediction accuracy is above 0.55 on seeded enriched data (a smoke check only: always predicting "complete" passes it, so quality claims come from `PredictionEvaluationInstrumentedTest`); a habit created later stays inactive on earlier dates even if a log exists. |
+| **Correctness** | Dataset labels match Room; moving average matches hand calculation; heuristic rules match days that satisfy them; on a short seeded dataset, moving-average accuracy is above 0.55 and TFLite is not constant (predicted-complete share < 1, balanced accuracy > 0.5); TFLite falls back until 7 days of history; a habit created later stays inactive on earlier dates even if a log exists. Quality claims still come from `PredictionEvaluationInstrumentedTest`. |
+| **Data-layer safety** (`DataLayerSafetyInstrumentedTest`) | `HabitDao.update` keeps logs; `insert` with an existing id fails and keeps logs; `deleteById` cascades only that habit's logs; same-day habit/mood inserts replace in one row; `StrategyFactory` caches one TFLite predictor, a closed predictor fails fast, and a new one is created after `close()`. |
 
 androidTest is a **safety net** for pipeline semantics. Numerical baseline-vs-complex tables: habit prediction (`PredictionEvaluationInstrumentedTest`, Logcat `HabitSenseEval`) and clustering/correlation planted-effect recovery (`ClusteringCorrelationEvaluationInstrumentedTest`, Logcat `HabitSenseEval4`).
 
@@ -190,4 +268,4 @@ androidTest is a **safety net** for pipeline semantics. Numerical baseline-vs-co
 3. User picks strategy mode (or app defaults): predict / cluster / correlate.
 4. Optional: `StrategyExecutor` logs the run (with the appropriate `featureSchemaVersion`) for thesis metrics later.
 
-Synthetic seed + export button in `MainActivity` is a **dev shortcut** for step 1–2 without full product UI.
+Synthetic data is generated only by instrumented tests (`SyntheticDataGenerator`); the app itself has no seed path.

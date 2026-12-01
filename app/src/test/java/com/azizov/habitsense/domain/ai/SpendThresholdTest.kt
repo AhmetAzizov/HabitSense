@@ -34,6 +34,20 @@ class SpendThresholdTest {
     }
 
     @Test
+    fun sparseSpenderFallsBackToMedianOfSpendDays() {
+        val data = listOf(day(0.0), day(0.0), day(0.0), day(20.0), day(80.0))
+        val threshold = SpendThreshold.highSpendThreshold(data)
+        assertEquals(50.0, threshold, 0.0)
+        assertFalse(SpendThreshold.isHighSpend(day(20.0), threshold))
+        assertTrue(SpendThreshold.isHighSpend(day(80.0), threshold))
+    }
+
+    @Test
+    fun noSpendDaysGivesZero() {
+        assertEquals(0.0, SpendThreshold.highSpendThreshold(listOf(day(0.0), day(0.0))), 0.0)
+    }
+
+    @Test
     fun isHighSpendIsStrict() {
         val d = day(100.0)
         val threshold = 100.0

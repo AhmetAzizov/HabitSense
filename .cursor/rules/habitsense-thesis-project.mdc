@@ -77,7 +77,8 @@ Complex implementations:
 
 Switching:
 - `StrategyFactory` + `StrategyMode.BASELINE|COMPLEX`
-- `StrategyFactory` caches and owns the TFLite predictor; close the factory, not the predictor
+- `StrategyFactory` caches and owns the TFLite predictor; close the factory, not the predictor. `TfliteHabitPredictor.predict`/`close` are `@Synchronized` (the Interpreter is not thread-safe)
+- High spend (heuristic + Apriori, `SpendThreshold`) = above the run's median daily total; if that median is 0, the median of days with expenses is used
 
 Performance tracking (`domain/ai/experiment/`):
 - `PerformanceProbe` captures execution time/memory
@@ -90,9 +91,13 @@ Performance tracking (`domain/ai/experiment/`):
 - Insights tab: thesis intelligence screen (predictions, clusters, correlations, advice)
 
 ## Implementation Rules for Future Work
-- Edit habits with `HabitDao.update`, never re-insert (REPLACE would cascade-delete logs)
+- Edit habits with `HabitDao.update`; `HabitDao.insert` is a plain insert and fails for an existing id (no REPLACE, which would cascade-delete logs)
 - Do not break `dateString` grouping semantics
 - Do not treat a habit as missed before its `createdAtDateString`
+- An active habit with no log that day counts as missed; Insights ranges should end yesterday so a partially logged today is not scored
+- Run strategies and `StrategyExecutor.executeAndLog` off the main thread (`Dispatchers.Default`)
+- Room uses destructive migration: any entity change wipes data; add a `Migration` before collecting real-user data
+- `docs/PIPELINE_OVERVIEW.md` is the UI integration map and holds the thesis result tables (incl. the `3721eccb` threshold ablation); keep it in sync
 - Keep analytics decoupled from ViewModels (domain inputs/outputs only)
 - Preserve feature schema versioning when changing ML inputs or builder semantics
 - Prefer method-specific feature builders for analytics inputs

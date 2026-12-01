@@ -89,6 +89,8 @@ class TfliteHabitPredictor(
         return LoadResult(interpreter, metadata, null)
     }
 
+    /** Synchronized because the TFLite Interpreter is not thread-safe and is shared via StrategyFactory. */
+    @Synchronized
     override fun predict(
         history: List<DailyData>,
         targetDateString: String,
@@ -157,6 +159,7 @@ class TfliteHabitPredictor(
         return activeHistory.count { it }.toFloat() / activeHistory.size
     }
 
+    @Synchronized
     override fun close() {
         if (closed) return
         closed = true
