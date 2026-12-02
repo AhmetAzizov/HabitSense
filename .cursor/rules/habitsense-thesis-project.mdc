@@ -98,7 +98,19 @@ Performance tracking (`domain/ai/experiment/`):
 - Run strategies and `StrategyExecutor.executeAndLog` off the main thread (`Dispatchers.Default`)
 - Room uses destructive migration: any entity change wipes data; add a `Migration` before collecting real-user data
 - `docs/PIPELINE_OVERVIEW.md` is the UI integration map and holds the thesis result tables (incl. the `3721eccb` threshold ablation); keep it in sync
-- Keep analytics decoupled from ViewModels (domain inputs/outputs only)
+- Keep analytics out of ViewModels: ViewModels call repositories and strategies and map domain results to UI state; do not reimplement scoring, thresholds, or feature building in the UI layer
+- Build shared UI pieces once (habit row, mood picker, section card, empty state) and reuse them across Today, Domains, and Insights; do not copy the same composable per tab
+- Composables do not touch Room or DAOs. A screen reads one UI state from its ViewModel; DAOs are reached only through a repository
+- One ViewModel per tab (`TodayViewModel`, `DomainsViewModel`, `InsightsViewModel`), each with one UI state. No app-wide ViewModel. Tabs share data through Room, not through a shared ViewModel
+- One UI state per screen: a single immutable `data class` (fields, field errors, loading, content). Hold it as `var state by mutableStateOf(ScreenState()) private set`. The composable does not keep its own copy of that data and does not collect Flows
+- User actions are a `sealed class` of events with PascalCase names (`UpdateMood`, `SaveExpense`). The screen calls one `onEvent`; the ViewModel `when`s and updates state with `copy`. The ViewModel sets loading and errors itself. Do not send a "set loading" event from the screen
+- Room `Flow` only feeds that state. Repository functions wrap the DAO `observe*` queries. Today and Domains `combine` those flows in `viewModelScope` and assign `state` from each emission. A saved row shows up on the next emission; do not also patch the list in the event handler. Draft text fields are `copy` only, until save
+- Insights does not collect a live flow to re-run strategies. It takes one snapshot with `buildDailyDataRange` when the screen opens or the range or strategy mode changes, and runs that work on `Dispatchers.Default`
+- Bottom navigation keeps each tab's back stack entry (`saveState` / `restoreState`), so a tab switch does not clear that tab's ViewModel
+- Today's `dateString` comes only from `DateStringUtils.format(LocalDate.now())`. Do not format dates by hand or from epoch milliseconds
+- Validate on write in the repository: mood is 1..5, expense amounts are > 0. Room does not enforce either
+- Do not call `StrategyExecutor` on every Insights visit. Log a run only from an explicit thesis or debug action, so `experiment_runs` stays an evaluation log
+- Instrumented tests use `Room.inMemoryDatabaseBuilder` and must not open `DatabaseProvider` or `habitsense.db`. `android.injected.androidTest.leaveApksInstalledAfterRun=true` keeps the debug app installed after `connectedDebugAndroidTest`, so a test run does not uninstall the app and wipe on-device user data
 - Preserve feature schema versioning when changing ML inputs or builder semantics
 - Prefer method-specific feature builders for analytics inputs
 - Log strategy runtime/memory for thesis evaluation on complex paths

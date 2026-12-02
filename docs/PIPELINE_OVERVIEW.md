@@ -59,7 +59,7 @@ App wiring: `HabitSenseApplication` exposes `database`, `dailyDataRepository`, `
 
 **Schema changes wipe data.** `DatabaseProvider` uses `fallbackToDestructiveMigration`, so any entity change (and the version bump it needs) drops all tables. That is fine for synthetic data; before collecting real-user data, add a Room `Migration` instead.
 
-**Synthetic seeding wipes habits and logs.** `SyntheticDataConfig.clearExistingData = true` deletes all habits, habit/mood/expense logs (not `experiment_runs`). Running instrumented tests on a phone therefore erases real data in the app's database; do not wire `SyntheticDataGenerator` into the product UI.
+**Synthetic seeding clears the database it is given.** `SyntheticDataConfig.clearExistingData = true` deletes habits and habit/mood/expense logs (not `experiment_runs`) on that database. Instrumented tests pass an in-memory database, so they do not touch the on-device `habitsense.db`. Do not wire `SyntheticDataGenerator` into the product UI, and do not point a test at `DatabaseProvider`. `connectedDebugAndroidTest` also leaves the debug app installed (`android.injected.androidTest.leaveApksInstalledAfterRun`), so the test run does not uninstall the app and delete its data.
 
 **Future work:** habit archiving via an `archivedAtDateString` (keep history, mark inactive after that date without deleting logs).
 
@@ -201,7 +201,7 @@ The same test also writes **experiment_runs** rows:
 
 Room **resets destructively** when the DB schema version bumps (currently v2). Re-run the instrumented tests to re-seed and regenerate rows; each test seeds its own synthetic data.
 
-Each run copies a timestamped CSV to the phone at `Downloads/HabitSense/experiment_runs_<yyyyMMdd_HHmmss>.csv`. That copy stays when `connectedDebugAndroidTest` uninstalls the app. The app-private copy does not; pull it only if you need that exact path:
+Each run copies a timestamped CSV to the phone at `Downloads/HabitSense/experiment_runs_<yyyyMMdd_HHmmss>.csv`. The debug app stays installed after `connectedDebugAndroidTest`, so both that copy and the app-private one remain. Pull the private copy only if you need that exact path:
 
 ```bash
 adb pull /sdcard/Android/data/com.azizov.habitsense/files/experiment_exports/experiment_runs.csv ~/Downloads/
@@ -260,6 +260,27 @@ Export: timestamped `Downloads/HabitSense/cluster_correlation_runs_<yyyyMMdd_HHm
 | **Data-layer safety** (`DataLayerSafetyInstrumentedTest`) | `HabitDao.update` keeps logs; `insert` with an existing id fails and keeps logs; `deleteById` cascades only that habit's logs; same-day habit/mood inserts replace in one row; `StrategyFactory` caches one TFLite predictor, a closed predictor fails fast, and a new one is created after `close()`. |
 
 androidTest is a **safety net** for pipeline semantics. Numerical baseline-vs-complex tables: habit prediction (`PredictionEvaluationInstrumentedTest`, Logcat `HabitSenseEval`) and clustering/correlation planted-effect recovery (`ClusteringCorrelationEvaluationInstrumentedTest`, Logcat `HabitSenseEval4`).
+
+## ViewModels (one per tab)
+
+`TodayViewModel`, `DomainsViewModel`, `InsightsViewModel`. There is no app-wide ViewModel. Shared rows come from Room: a log written on Today appears on the other tabs because their queries see the new row.
+
+The composable reads one `var state by mutableStateOf(...) private set`. It never collects a Flow and never calls a DAO. User actions are a `sealed class` handled by one `onEvent`; the ViewModel updates state with `copy` and sets loading and errors itself.
+
+**Flow versus a one-shot query**
+
+| Call | Behavior | Use it for |
+|------|----------|------------|
+| DAO `suspend` (`getAll`, `getBetweenDates`) and `DailyDataRepository.buildDailyDataRange` | One result, then done | Insights snapshot |
+| DAO `observe*` (`observeAll`, `observeBetweenDates`) | Current rows, then a new list every time that table changes. Room queries off the main thread; collect from `viewModelScope` | Today and Domains |
+
+`DailyDataRepository` does not expose Flows yet. Add repository functions that wrap the DAO `observe*` queries; the ViewModel depends on the repository.
+
+Today and Domains collect with `combine(...) { ... }.collect { state = it }` inside `init`. `combine` emits a snapshot once every flow has emitted, then again whenever one of them changes. After a `suspend` insert, Room emits the new list and that emission replaces the state. The event handler does not also edit the saved list. Text the user is still typing (an expense amount, a habit name) is not a database change: `onEvent` does `state = state.copy(...)` until they save.
+
+Collection starts when the ViewModel is created and stops when it is cleared. Bottom navigation must keep each tab's back stack entry (`saveState` / `restoreState`), so switching tabs does not cancel that collection or drop the screen state.
+
+Insights does not `combine` the year and re-run TFLite, K-Means, or Apriori on every checkbox. It calls `buildDailyDataRange(start, yesterday)` and `getHabitIds()` when the screen opens or the user changes the range or the strategy mode, on `Dispatchers.Default`.
 
 ## Typical real-user flow (what UI will mirror)
 
