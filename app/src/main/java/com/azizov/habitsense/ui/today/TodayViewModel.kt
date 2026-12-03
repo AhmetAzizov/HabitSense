@@ -5,38 +5,217 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
+import androidx.lifecycle.viewModelScope
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
 import com.azizov.habitsense.HabitSenseApplication
 import com.azizov.habitsense.data.repository.DailyDataRepository
 import com.azizov.habitsense.domain.util.DateStringUtils
 import java.time.LocalDate
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.flow.catch
+import kotlinx.coroutines.flow.collect
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.launch
+
+data class TodayHabitItem(val habitId: Long, val name: String, val completed: Boolean)
+
+data class TodayExpenseItem(val id: Long, val amount: Double, val note: String?)
 
 data class TodayState(
     val dateString: String = "",
-    val isLoading: Boolean = false,
+    val habits: List<TodayHabitItem> = emptyList(),
+    val mood: Int? = null,
+    val expenses: List<TodayExpenseItem> = emptyList(),
+    val habitNameDraft: String = "",
+    val habitNameError: String? = null,
+    val expenseAmountDraft: String = "",
+    val expenseNoteDraft: String = "",
+    val expenseAmountError: String? = null,
+    val isLoading: Boolean = true,
+    val isSaving: Boolean = false,
     val errorMessage: String? = null,
-    val isEmpty: Boolean = true,
 )
 
 sealed class TodayEvent {
+    data class UpdateHabitNameDraft(val name: String) : TodayEvent()
+
+    data object AddHabit : TodayEvent()
+
+    data class ToggleHabit(val habitId: Long, val completed: Boolean) : TodayEvent()
+
+    data class UpdateMood(val mood: Int) : TodayEvent()
+
+    data class UpdateExpenseAmountDraft(val amount: String) : TodayEvent()
+
+    data class UpdateExpenseNoteDraft(val note: String) : TodayEvent()
+
+    data object SaveExpense : TodayEvent()
+
+    data class DeleteExpense(val expenseId: Long) : TodayEvent()
+
+    data object ScreenResumed : TodayEvent()
+
     data object DismissError : TodayEvent()
 }
 
+private data class TodayContent(
+    val habits: List<TodayHabitItem>,
+    val mood: Int?,
+    val expenses: List<TodayExpenseItem>,
+)
+
 class TodayViewModel(
-    @Suppress("unused") private val dailyDataRepository: DailyDataRepository,
+    private val dailyDataRepository: DailyDataRepository,
 ) : ViewModel() {
 
     var state by mutableStateOf(TodayState())
         private set
 
+    private var observeJob: Job? = null
+
     init {
-        state = state.copy(dateString = DateStringUtils.format(LocalDate.now()))
+        val today = DateStringUtils.format(LocalDate.now())
+        state = state.copy(dateString = today)
+        observe(today)
+    }
+
+    private fun observe(dateString: String) {
+        observeJob?.cancel()
+        observeJob = viewModelScope.launch {
+            combine(
+                dailyDataRepository.observeHabits(),
+                dailyDataRepository.observeHabitLogs(dateString, dateString),
+                dailyDataRepository.observeMoodLogs(dateString, dateString),
+                dailyDataRepository.observeExpenses(dateString, dateString),
+            ) { habits, logs, moods, expenses ->
+                val completedById = logs.associate { it.habitId to it.completed }
+                TodayContent(
+                    habits = habits
+                        .filter { it.createdAtDateString <= dateString }
+                        .map { TodayHabitItem(it.id, it.name, completedById[it.id] ?: false) },
+                    mood = moods.firstOrNull()?.mood,
+                    expenses = expenses.sortedBy { it.id }.map { TodayExpenseItem(it.id, it.amount, it.note) },
+                )
+            }
+                .catch { e ->
+                    state = state.copy(isLoading = false, errorMessage = e.message ?: "Could not load today")
+                }
+                .collect { content ->
+                    state = state.copy(
+                        habits = content.habits,
+                        mood = content.mood,
+                        expenses = content.expenses,
+                        isLoading = false,
+                    )
+                }
+        }
     }
 
     fun onEvent(event: TodayEvent) {
         when (event) {
-            TodayEvent.DismissError -> state = state.copy(errorMessage = null)
+            is TodayEvent.UpdateHabitNameDraft -> {
+                state = state.copy(habitNameDraft = event.name, habitNameError = null)
+            }
+
+            TodayEvent.AddHabit -> {
+                if (state.isSaving) return
+                val name = state.habitNameDraft
+                val date = state.dateString
+                state = state.copy(isSaving = true)
+                viewModelScope.launch {
+                    try {
+                        dailyDataRepository.addHabit(name, date)
+                        state = state.copy(habitNameDraft = "", habitNameError = null)
+                    } catch (e: IllegalArgumentException) {
+                        state = state.copy(habitNameError = e.message)
+                    } finally {
+                        state = state.copy(isSaving = false)
+                    }
+                }
+            }
+
+            is TodayEvent.ToggleHabit -> {
+                val date = state.dateString
+                viewModelScope.launch {
+                    try {
+                        dailyDataRepository.setHabitCompletion(event.habitId, date, event.completed)
+                    } catch (e: IllegalArgumentException) {
+                        state = state.copy(errorMessage = e.message)
+                    }
+                }
+            }
+
+            is TodayEvent.UpdateMood -> {
+                val date = state.dateString
+                viewModelScope.launch {
+                    try {
+                        dailyDataRepository.setMood(date, event.mood)
+                    } catch (e: IllegalArgumentException) {
+                        state = state.copy(errorMessage = e.message)
+                    }
+                }
+            }
+
+            is TodayEvent.UpdateExpenseAmountDraft -> {
+                state = state.copy(expenseAmountDraft = event.amount, expenseAmountError = null)
+            }
+
+            is TodayEvent.UpdateExpenseNoteDraft -> {
+                state = state.copy(expenseNoteDraft = event.note)
+            }
+
+            TodayEvent.SaveExpense -> {
+                if (state.isSaving) return
+                val amount = state.expenseAmountDraft.trim().replace(',', '.').toDoubleOrNull()
+                if (amount == null) {
+                    state = state.copy(expenseAmountError = "Enter an amount, e.g. 12.50")
+                    return
+                }
+                val date = state.dateString
+                val note = state.expenseNoteDraft.takeIf { it.isNotBlank() }
+                state = state.copy(isSaving = true)
+                viewModelScope.launch {
+                    try {
+                        dailyDataRepository.addExpense(date, amount, note)
+                        state = state.copy(
+                            expenseAmountDraft = "",
+                            expenseNoteDraft = "",
+                            expenseAmountError = null,
+                        )
+                    } catch (e: IllegalArgumentException) {
+                        state = state.copy(expenseAmountError = e.message)
+                    } finally {
+                        state = state.copy(isSaving = false)
+                    }
+                }
+            }
+
+            is TodayEvent.DeleteExpense -> {
+                viewModelScope.launch {
+                    dailyDataRepository.deleteExpense(event.expenseId)
+                }
+            }
+
+            TodayEvent.ScreenResumed -> {
+                val today = DateStringUtils.format(LocalDate.now())
+                if (today == state.dateString) return
+                state = state.copy(
+                    dateString = today,
+                    habits = emptyList(),
+                    mood = null,
+                    expenses = emptyList(),
+                    isLoading = true,
+                    habitNameError = null,
+                    expenseAmountError = null,
+                    errorMessage = null,
+                )
+                observe(today)
+            }
+
+            TodayEvent.DismissError -> {
+                state = state.copy(errorMessage = null)
+            }
         }
     }
 
