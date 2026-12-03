@@ -11,6 +11,7 @@ import com.azizov.habitsense.data.local.entity.MoodLogEntity
 import com.azizov.habitsense.domain.model.DailyData
 import com.azizov.habitsense.domain.util.DateStringUtils
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.combine
 
 class DailyDataRepository(
     private val habitDao: HabitDao,
@@ -33,6 +34,30 @@ class DailyDataRepository(
     fun observeExpenses(startDate: String, endDate: String): Flow<List<ExpenseLogEntity>> {
         requireValidRange(startDate, endDate)
         return expenseLogDao.observeBetweenDates(startDate, endDate)
+    }
+
+    fun observeDailyDataRange(startDate: String, endDate: String): Flow<List<DailyData>> {
+        requireValidRange(startDate, endDate)
+        val dates = DateStringUtils.datesBetweenInclusive(startDate, endDate)
+        return combine(
+            habitDao.observeAll(),
+            habitLogDao.observeBetweenDates(startDate, endDate),
+            moodLogDao.observeBetweenDates(startDate, endDate),
+            expenseLogDao.observeBetweenDates(startDate, endDate),
+        ) { habits, habitLogs, moodLogs, expenseLogs ->
+            val logsByDate = habitLogs.groupBy { it.dateString }
+            val moodByDate = moodLogs.associateBy { it.dateString }
+            val expensesByDate = expenseLogs.groupBy { it.dateString }
+            dates.map { date ->
+                buildDailyDataFromRaw(
+                    dateString = date,
+                    habits = habits,
+                    habitLogsForDay = logsByDate[date].orEmpty(),
+                    moodForDay = moodByDate[date]?.mood,
+                    expensesForDay = expensesByDate[date].orEmpty().map { it.amount },
+                )
+            }
+        }
     }
 
     suspend fun addHabit(name: String, createdAtDateString: String): Long {

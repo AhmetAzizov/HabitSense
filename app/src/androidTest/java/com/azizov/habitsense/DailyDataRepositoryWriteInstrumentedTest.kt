@@ -145,4 +145,40 @@ class DailyDataRepositoryWriteInstrumentedTest {
         } catch (_: IllegalArgumentException) {
         }
     }
+
+    @Test
+    fun observeDailyDataRange_matchesBuildDailyDataRange() = runBlocking {
+        val habitAId = repository.addHabit("Read", "2026-01-01")
+        val habitBId = repository.addHabit("Run", "2026-01-03")
+        repository.setHabitCompletion(habitAId, "2026-01-01", completed = true)
+        repository.setHabitCompletion(habitAId, "2026-01-02", completed = false)
+        repository.setHabitCompletion(habitBId, "2026-01-03", completed = true)
+        repository.setMood("2026-01-02", mood = 4)
+        repository.addExpense("2026-01-03", 10.0, note = null)
+
+        val start = "2026-01-01"
+        val end = "2026-01-04"
+        val observed = repository.observeDailyDataRange(start, end).first()
+        val built = repository.buildDailyDataRange(start, end)
+        assertEquals(built, observed)
+        assertEquals(4, observed.size)
+
+        val day01 = observed[0]
+        assertEquals("2026-01-01", day01.dateString)
+        assertTrue(habitAId in day01.activeHabitIds)
+        assertFalse(habitBId in day01.activeHabitIds)
+
+        val day02 = observed[1]
+        assertFalse(habitBId in day02.activeHabitIds)
+        assertEquals(4, day02.mood)
+
+        val day04 = observed[3]
+        assertEquals("2026-01-04", day04.dateString)
+        assertNull(day04.mood)
+        assertEquals(0, day04.expenseCount)
+        assertTrue(habitAId in day04.activeHabitIds)
+        assertTrue(habitBId in day04.activeHabitIds)
+        assertEquals(false, day04.completionFor(habitAId))
+        assertEquals(false, day04.completionFor(habitBId))
+    }
 }

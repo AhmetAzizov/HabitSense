@@ -1,13 +1,10 @@
 package com.azizov.habitsense.ui.insights
 
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.FilterChip
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -17,6 +14,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.azizov.habitsense.domain.ai.StrategyMode
+import com.azizov.habitsense.ui.common.ChoiceChipRow
 import com.azizov.habitsense.ui.common.EmptyState
 
 @Composable
@@ -41,22 +39,12 @@ fun InsightsScreen(
             }
         }
 
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            FilterChip(
-                selected = state.strategyMode == StrategyMode.BASELINE,
-                onClick = {
-                    viewModel.onEvent(InsightsEvent.SelectStrategyMode(StrategyMode.BASELINE))
-                },
-                label = { Text("Baseline") },
-            )
-            FilterChip(
-                selected = state.strategyMode == StrategyMode.COMPLEX,
-                onClick = {
-                    viewModel.onEvent(InsightsEvent.SelectStrategyMode(StrategyMode.COMPLEX))
-                },
-                label = { Text("Complex") },
-            )
-        }
+        ChoiceChipRow(
+            options = StrategyMode.entries,
+            selected = state.strategyMode,
+            label = { if (it == StrategyMode.BASELINE) "Baseline" else "Complex" },
+            onSelect = { viewModel.onEvent(InsightsEvent.SelectStrategyMode(it)) },
+        )
 
         if (state.isEmpty) {
             Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
