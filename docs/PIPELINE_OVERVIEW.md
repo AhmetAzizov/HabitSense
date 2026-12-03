@@ -37,25 +37,30 @@ DailyDataRepository  →  one DailyData per dateString (active habits, mood, exp
 |-------|------------------|-------|
 | `habits` | `id` autogen | `name`, `createdAtDateString` |
 | `habit_logs` | unique `habitId + dateString`; FK → `habits.id` CASCADE | `completed: Boolean` |
-| `mood_logs` | unique `dateString` | `mood` 1..5 (not enforced by Room; UI must clamp) |
-| `expense_logs` | `id` autogen, index on `dateString` | many rows per day; `amount`, optional `note` |
+| `mood_logs` | unique `dateString` | `mood` 1..5 (not enforced by Room; `DailyDataRepository.setMood` rejects other values) |
+| `expense_logs` | `id` autogen, index on `dateString` | many rows per day; `amount` > 0 (enforced by `DailyDataRepository.addExpense`), optional `note` |
 | `experiment_runs` | `id` autogen | one row per `StrategyExecutor` run |
 
-App wiring: `HabitSenseApplication` exposes `database`, `dailyDataRepository`, `strategyFactory`, `strategyExecutor`. `SyntheticDataGenerator` and `HabitPredictionDatasetRepository` are built only inside instrumented tests. DAOs expose `observe*` Flows for reactive screens.
+App wiring: `HabitSenseApplication` exposes `database`, `dailyDataRepository`, `strategyFactory`, `strategyExecutor`. `SyntheticDataGenerator` and `HabitPredictionDatasetRepository` are built only inside instrumented tests. Reactive screens get Flows from `DailyDataRepository.observe*`, which wraps the DAO `observe*` queries.
 
 ## Data-layer rules (for UI)
 
-| Action | DAO call |
-|--------|----------|
-| Create habit | `HabitDao.insert` (new row; autogenerate id) |
-| Edit habit name / metadata | `HabitDao.update` — never re-`insert` with an existing id |
-| Remove habit | `HabitDao.deleteById` — habit_logs CASCADE away |
-| Set today's completion | `HabitLogDao.insert` with REPLACE on `habitId + dateString` |
-| Set today's mood | `MoodLogDao.insert` with REPLACE on `dateString` |
-| Add expense | `ExpenseLogDao.insert` (new row each time) |
-| TFLite predictor | One instance cached in `StrategyFactory`; call `strategyFactory.close()` only at app/process teardown — do not close predictors returned by `habitPredictor` |
+The UI goes through `DailyDataRepository` (`addHabit`, `setHabitCompletion`, `setMood`, `addExpense`, `deleteExpense`); it does not call DAOs directly.
 
-**Missing DAO operations the UI will need:** there is no delete for a single habit log, mood log, or expense, and no expense update. Add them as plain `@Query DELETE ... WHERE id = :id` / `@Update` methods when the Today tab needs undo/edit.
+| Action | Repository call | DAO call underneath |
+|--------|-----------------|---------------------|
+| Create habit | `addHabit(name, createdAtDateString)` — trims name, rejects blank name / invalid date | `HabitDao.insert` (new row; autogenerate id) |
+| Edit habit name / metadata | not yet in repository | `HabitDao.update` — never re-`insert` with an existing id |
+| Remove habit | not yet in repository | `HabitDao.deleteById` — habit_logs CASCADE away |
+| Set a day's completion | `setHabitCompletion(habitId, dateString, completed)` — rejects unknown habit and dates before `createdAtDateString` | `HabitLogDao.insert` with REPLACE on `habitId + dateString` |
+| Set a day's mood | `setMood(dateString, mood)` — rejects mood outside 1..5 | `MoodLogDao.insert` with REPLACE on `dateString` |
+| Add expense | `addExpense(dateString, amount, note)` — rejects amount ≤ 0, NaN, infinity; blank note stored as `null` | `ExpenseLogDao.insert` (new row each time) |
+| Delete expense | `deleteExpense(expenseId)` — `false` if the id does not exist | `ExpenseLogDao.deleteById` |
+| TFLite predictor | — | One instance cached in `StrategyFactory`; call `strategyFactory.close()` only at app/process teardown — do not close predictors returned by `habitPredictor` |
+
+All repository writes also reject an invalid `dateString` and throw `IllegalArgumentException` on bad input; the ViewModel catches it and shows a field error. The repository never reads the clock: the caller passes `DateStringUtils.format(LocalDate.now())`.
+
+**Missing DAO operations the UI will need:** there is no delete for a single habit log or mood log, and no expense update. Add them as plain `@Query DELETE ... WHERE id = :id` / `@Update` methods when the Today tab needs undo/edit.
 
 **Schema changes wipe data.** `DatabaseProvider` uses `fallbackToDestructiveMigration`, so any entity change (and the version bump it needs) drops all tables. That is fine for synthetic data; before collecting real-user data, add a Room `Migration` instead.
 
@@ -258,6 +263,7 @@ Export: timestamped `Downloads/HabitSense/cluster_correlation_runs_<yyyyMMdd_HHm
 | **Smoke** | Strategies run; TFLite loads; experiment row inserted. |
 | **Correctness** | Dataset labels match Room; moving average matches hand calculation; heuristic rules match days that satisfy them; on a short seeded dataset, moving-average accuracy is above 0.55 and TFLite is not constant (predicted-complete share < 1, balanced accuracy > 0.5); TFLite falls back until 7 days of history; a habit created later stays inactive on earlier dates even if a log exists. Quality claims still come from `PredictionEvaluationInstrumentedTest`. |
 | **Data-layer safety** (`DataLayerSafetyInstrumentedTest`) | `HabitDao.update` keeps logs; `insert` with an existing id fails and keeps logs; `deleteById` cascades only that habit's logs; same-day habit/mood inserts replace in one row; `StrategyFactory` caches one TFLite predictor, a closed predictor fails fast, and a new one is created after `close()`. |
+| **Repository writes** (`DailyDataRepositoryWriteInstrumentedTest`) | `addHabit` trims and rejects blank names / invalid dates; `setHabitCompletion` keeps one row per habit-day and rejects unknown habits and dates before creation; `setMood` rejects 0 and 6 and replaces same-day; `addExpense` rejects 0, negative, NaN and allows many per day; `deleteExpense` returns true then false; `observe*` throws on `start > end` before collection. |
 
 androidTest is a **safety net** for pipeline semantics. Numerical baseline-vs-complex tables: habit prediction (`PredictionEvaluationInstrumentedTest`, Logcat `HabitSenseEval`) and clustering/correlation planted-effect recovery (`ClusteringCorrelationEvaluationInstrumentedTest`, Logcat `HabitSenseEval4`).
 
@@ -274,7 +280,10 @@ The composable reads one `var state by mutableStateOf(...) private set`. It neve
 | DAO `suspend` (`getAll`, `getBetweenDates`) and `DailyDataRepository.buildDailyDataRange` | One result, then done | Insights snapshot |
 | DAO `observe*` (`observeAll`, `observeBetweenDates`) | Current rows, then a new list every time that table changes. Room queries off the main thread; collect from `viewModelScope` | Today and Domains |
 
-`DailyDataRepository` does not expose Flows yet. Add repository functions that wrap the DAO `observe*` queries; the ViewModel depends on the repository.
+`DailyDataRepository` exposes:
+
+- `observeHabits()` and `observeHabitLogs`, `observeMoodLogs`, `observeExpenses` (each takes `startDate, endDate`) — wrap the DAO `observe*` queries; the ViewModel depends on the repository.
+- Writes validate on the way in (mood 1..5, amount > 0, valid `dateString`, no habit log before `createdAtDateString`) and throw `IllegalArgumentException` on bad input.
 
 Today and Domains collect with `combine(...) { ... }.collect { state = it }` inside `init`. `combine` emits a snapshot once every flow has emitted, then again whenever one of them changes. After a `suspend` insert, Room emits the new list and that emission replaces the state. The event handler does not also edit the saved list. Text the user is still typing (an expense amount, a habit name) is not a database change: `onEvent` does `state = state.copy(...)` until they save.
 

@@ -4,10 +4,13 @@ import com.azizov.habitsense.data.local.dao.ExpenseLogDao
 import com.azizov.habitsense.data.local.dao.HabitDao
 import com.azizov.habitsense.data.local.dao.HabitLogDao
 import com.azizov.habitsense.data.local.dao.MoodLogDao
+import com.azizov.habitsense.data.local.entity.ExpenseLogEntity
 import com.azizov.habitsense.data.local.entity.HabitEntity
 import com.azizov.habitsense.data.local.entity.HabitLogEntity
+import com.azizov.habitsense.data.local.entity.MoodLogEntity
 import com.azizov.habitsense.domain.model.DailyData
 import com.azizov.habitsense.domain.util.DateStringUtils
+import kotlinx.coroutines.flow.Flow
 
 class DailyDataRepository(
     private val habitDao: HabitDao,
@@ -15,6 +18,58 @@ class DailyDataRepository(
     private val moodLogDao: MoodLogDao,
     private val expenseLogDao: ExpenseLogDao
 ) {
+    fun observeHabits(): Flow<List<HabitEntity>> = habitDao.observeAll()
+
+    fun observeHabitLogs(startDate: String, endDate: String): Flow<List<HabitLogEntity>> {
+        requireValidRange(startDate, endDate)
+        return habitLogDao.observeBetweenDates(startDate, endDate)
+    }
+
+    fun observeMoodLogs(startDate: String, endDate: String): Flow<List<MoodLogEntity>> {
+        requireValidRange(startDate, endDate)
+        return moodLogDao.observeBetweenDates(startDate, endDate)
+    }
+
+    fun observeExpenses(startDate: String, endDate: String): Flow<List<ExpenseLogEntity>> {
+        requireValidRange(startDate, endDate)
+        return expenseLogDao.observeBetweenDates(startDate, endDate)
+    }
+
+    suspend fun addHabit(name: String, createdAtDateString: String): Long {
+        val trimmed = name.trim()
+        require(trimmed.isNotEmpty()) { "Habit name must not be blank" }
+        requireValidDate(createdAtDateString)
+        return habitDao.insert(HabitEntity(name = trimmed, createdAtDateString = createdAtDateString))
+    }
+
+    suspend fun setHabitCompletion(habitId: Long, dateString: String, completed: Boolean) {
+        requireValidDate(dateString)
+        val habit = requireNotNull(habitDao.getById(habitId)) { "Habit $habitId does not exist" }
+        require(dateString >= habit.createdAtDateString) {
+            "Cannot log habit $habitId before ${habit.createdAtDateString}"
+        }
+        habitLogDao.insert(
+            HabitLogEntity(habitId = habitId, dateString = dateString, completed = completed)
+        )
+    }
+
+    suspend fun setMood(dateString: String, mood: Int) {
+        requireValidDate(dateString)
+        require(mood in MOOD_RANGE) { "Mood must be 1..5" }
+        moodLogDao.insert(MoodLogEntity(dateString = dateString, mood = mood))
+    }
+
+    suspend fun addExpense(dateString: String, amount: Double, note: String?): Long {
+        requireValidDate(dateString)
+        require(amount.isFinite() && amount > 0.0) { "Expense amount must be > 0" }
+        val normalizedNote = note?.trim()?.takeIf { it.isNotEmpty() }
+        return expenseLogDao.insert(
+            ExpenseLogEntity(dateString = dateString, amount = amount, note = normalizedNote)
+        )
+    }
+
+    suspend fun deleteExpense(expenseId: Long): Boolean = expenseLogDao.deleteById(expenseId) > 0
+
     suspend fun getHabitIds(): List<Long> = habitDao.getAll().map { it.id }
 
     suspend fun buildDailyData(dateString: String): DailyData {
@@ -86,5 +141,18 @@ class DailyDataRepository(
             expenseTotal = expensesForDay.sum(),
             expenseCount = expensesForDay.size
         )
+    }
+
+    private fun requireValidDate(dateString: String) =
+        require(DateStringUtils.isValid(dateString)) { "Invalid dateString: $dateString" }
+
+    private fun requireValidRange(startDate: String, endDate: String) {
+        requireValidDate(startDate)
+        requireValidDate(endDate)
+        require(startDate <= endDate) { "startDate must be <= endDate" }
+    }
+
+    companion object {
+        val MOOD_RANGE = 1..5
     }
 }

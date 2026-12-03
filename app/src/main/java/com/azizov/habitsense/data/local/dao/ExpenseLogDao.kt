@@ -36,6 +36,9 @@ interface ExpenseLogDao {
     )
     fun observeBetweenDates(startDate: String, endDate: String): Flow<List<ExpenseLogEntity>>
 
+    @Query("DELETE FROM expense_logs WHERE id = :expenseId")
+    suspend fun deleteById(expenseId: Long): Int
+
     @Query("DELETE FROM expense_logs")
     suspend fun deleteAll()
 }
