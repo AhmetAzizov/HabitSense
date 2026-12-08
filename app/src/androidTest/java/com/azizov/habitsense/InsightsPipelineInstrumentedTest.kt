@@ -72,6 +72,11 @@ class InsightsPipelineInstrumentedTest {
         assertEquals("MovingAverage", result.prediction.strategyName)
         assertEquals("HeuristicRules", result.clusters.strategyName)
         assertEquals("SpearmanRank", result.correlations.strategyName)
+        assertEquals(30, result.dayTypes.sumOf { it.dayCount })
+        assertEquals(
+            result.dayTypes.sortedByDescending { it.dayCount }.map { it.dayCount },
+            result.dayTypes.map { it.dayCount }
+        )
         assertTrue(database.experimentRunDao().getAll().isEmpty())
     }
 

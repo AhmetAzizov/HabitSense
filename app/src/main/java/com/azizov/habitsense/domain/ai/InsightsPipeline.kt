@@ -30,7 +30,8 @@ data class InsightsInput(
 data class InsightsResult(
     val prediction: HabitPredictionInsight,
     val clusters: DayClusterInsight,
-    val correlations: CorrelationInsight
+    val correlations: CorrelationInsight,
+    val dayTypes: List<DayTypeProfile>
 )
 
 data class LoggedInsightsResult(
@@ -56,7 +57,12 @@ class InsightsPipeline(
             dailyData = input.dailyData,
             habitIds = input.habitIds
         )
-        return InsightsResult(prediction, clusters, correlations)
+        return InsightsResult(
+            prediction,
+            clusters,
+            correlations,
+            DayTypeSummarizer.summarize(clusters, input.dailyData)
+        )
     }
 
     suspend fun runAndLog(input: InsightsInput, runLabel: String): LoggedInsightsResult {
@@ -125,11 +131,15 @@ class InsightsPipeline(
             analyzer.analyze(dailyData = input.dailyData, habitIds = input.habitIds)
         }
 
+        // Descriptive summary: computed outside every measured block.
+        val dayTypes = DayTypeSummarizer.summarize(clusterExec.result, input.dailyData)
+
         return LoggedInsightsResult(
             result = InsightsResult(
                 prediction = predictionExec.result,
                 clusters = clusterExec.result,
-                correlations = correlationExec.result
+                correlations = correlationExec.result,
+                dayTypes = dayTypes
             ),
             runIds = listOf(predictionExec.runId, clusterExec.runId, correlationExec.runId)
         )

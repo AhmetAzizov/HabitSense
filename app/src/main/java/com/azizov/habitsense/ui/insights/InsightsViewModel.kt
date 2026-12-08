@@ -13,6 +13,7 @@ import com.azizov.habitsense.data.local.entity.HabitEntity
 import com.azizov.habitsense.data.repository.DailyDataRepository
 import com.azizov.habitsense.domain.ai.InsightsInput
 import com.azizov.habitsense.domain.ai.InsightsPipeline
+import com.azizov.habitsense.domain.ai.DayTypeProfile
 import com.azizov.habitsense.domain.ai.InsightsResult
 import com.azizov.habitsense.domain.ai.StrategyFactory
 import com.azizov.habitsense.domain.ai.StrategyMode
@@ -23,6 +24,8 @@ import com.azizov.habitsense.domain.ai.model.DayClusterInsight
 import com.azizov.habitsense.domain.ai.model.HabitPredictionInsight
 import com.azizov.habitsense.domain.util.DateStringUtils
 import java.time.LocalDate
+import java.time.format.TextStyle
+import java.util.Locale
 import kotlin.math.abs
 import kotlin.math.roundToInt
 import kotlinx.coroutines.CancellationException
@@ -40,19 +43,26 @@ enum class InsightsRange(val days: Int?, val label: String) {
 
 data class PredictionItem(
     val habitName: String,
-    val probabilityPercent: Int,
     val predictedComplete: Boolean,
 )
 
 data class DayTypeItem(
-    val label: String,
+    val name: String,
+    /** Debug only. */
+    val rawLabel: String,
     val dayCount: Int,
     val sharePercent: Int,
+    val description: String,
+    val statsLine: String,
 )
 
 data class RelationshipItem(
     val title: String,
     val detail: String,
+    val strength: Float,
+    val isNegative: Boolean,
+    /** Debug only. */
+    val debugDetail: String,
 )
 
 data class InsightsState(
@@ -68,6 +78,9 @@ data class InsightsState(
     val clusterStrategy: String = "",
     val clusterDetail: String? = null,
     val dayTypes: List<DayTypeItem> = emptyList(),
+    val calendarWeeks: List<List<CalendarCell?>> = emptyList(),
+    val selectedDate: String? = null,
+    val selectedDayText: String? = null,
     val correlationStrategy: String = "",
     val relationships: List<RelationshipItem> = emptyList(),
     val isLoading: Boolean = true,
@@ -79,6 +92,7 @@ data class InsightsState(
 sealed class InsightsEvent {
     data class SelectStrategyMode(val mode: StrategyMode) : InsightsEvent()
     data class SelectRange(val range: InsightsRange) : InsightsEvent()
+    data class SelectCalendarDay(val dateString: String) : InsightsEvent()
     data object Refresh : InsightsEvent()
     data object ScreenResumed : InsightsEvent()
     data object LogThesisRun : InsightsEvent()
@@ -115,6 +129,7 @@ class InsightsViewModel(
                 state = state.copy(range = event.range)
                 load()
             }
+            is InsightsEvent.SelectCalendarDay -> selectCalendarDay(event.dateString)
             InsightsEvent.Refresh -> load()
             InsightsEvent.ScreenResumed -> {
                 val yesterday =
@@ -136,6 +151,8 @@ class InsightsViewModel(
 
         state = state.copy(
             isLoading = true,
+            selectedDate = null,
+            selectedDayText = null,
             endDate = end,
             targetDate = today,
             logMessage = null,
@@ -171,6 +188,13 @@ class InsightsViewModel(
                     is LoadOutcome.Success -> {
                         lastInput = outcome.input
                         val habitNames = outcome.habits.associate { it.id to it.name }
+                        val dayTypeItems = mapDayTypes(outcome.result.dayTypes)
+                        val indexByCluster = outcome.result.dayTypes
+                            .mapIndexed { index, profile -> profile.clusterId to index }
+                            .toMap()
+                        val typeIndexByDate = outcome.result.clusters.assignments
+                            .mapNotNull { a -> indexByCluster[a.clusterId]?.let { a.dateString to it } }
+                            .toMap()
                         val habitCreatedAt =
                             outcome.habits.associate { it.id to it.createdAtDateString }
                         state = state.copy(
@@ -186,7 +210,11 @@ class InsightsViewModel(
                             predictionStrategy = strategyCaption(outcome.result.prediction),
                             predictionUsedFallback =
                                 outcome.result.prediction.fallbackHabitIds.isNotEmpty(),
-                            dayTypes = mapDayTypes(outcome.result.clusters),
+                            dayTypes = dayTypeItems,
+                            calendarWeeks = calendarWeeks(
+                                outcome.input.dailyData.map { it.dateString },
+                                typeIndexByDate,
+                            ),
                             clusterStrategy = strategyCaption(outcome.result.clusters),
                             clusterDetail = clusterDetailLine(outcome.result.clusters),
                             relationships = mapRelationships(
@@ -214,12 +242,31 @@ class InsightsViewModel(
             startDate = startDate,
             predictions = emptyList(),
             dayTypes = emptyList(),
+            calendarWeeks = emptyList(),
+            selectedDate = null,
+            selectedDayText = null,
             relationships = emptyList(),
             predictionStrategy = "",
             predictionUsedFallback = false,
             clusterStrategy = "",
             clusterDetail = null,
             correlationStrategy = "",
+        )
+    }
+
+    private fun selectCalendarDay(dateString: String) {
+        if (state.selectedDate == dateString) {
+            state = state.copy(selectedDate = null, selectedDayText = null)
+            return
+        }
+        val cell = state.calendarWeeks.asSequence().flatten().firstOrNull { it?.dateString == dateString }
+            ?: return
+        val typeName = cell.typeIndex?.let { state.dayTypes.getOrNull(it)?.name } ?: "No type"
+        val weekday = DateStringUtils.parse(dateString).dayOfWeek
+            .getDisplayName(TextStyle.SHORT, Locale.getDefault())
+        state = state.copy(
+            selectedDate = dateString,
+            selectedDayText = "$weekday, $dateString · $typeName",
         )
     }
 
@@ -265,31 +312,32 @@ class InsightsViewModel(
             .filter { prediction ->
                 habitCreatedAt[prediction.habitId]?.let { it <= today } == true
             }
+            // Least likely first; only the strategy's own verdict is shown.
+            .sortedBy { it.probabilityComplete }
             .map { prediction ->
                 PredictionItem(
                     habitName = habitNames[prediction.habitId] ?: "Habit #${prediction.habitId}",
-                    probabilityPercent = (prediction.probabilityComplete * 100f).roundToInt(),
                     predictedComplete = prediction.predictedComplete,
                 )
             }
-            .sortedBy { it.probabilityPercent }
     }
 
-    /** Counts days per cluster label, largest first. */
-    private fun mapDayTypes(insight: DayClusterInsight): List<DayTypeItem> {
-        val total = insight.assignments.size
+    /** Profiles arrive sorted largest first; names come from their traits. */
+    private fun mapDayTypes(profiles: List<DayTypeProfile>): List<DayTypeItem> {
+        val total = profiles.sumOf { it.dayCount }
         if (total == 0) return emptyList()
-        return insight.assignments
-            .groupingBy { it.label }
-            .eachCount()
-            .map { (label, count) ->
-                DayTypeItem(
-                    label = label,
-                    dayCount = count,
-                    sharePercent = (count * 100f / total).roundToInt(),
-                )
-            }
-            .sortedByDescending { it.dayCount }
+        return profiles.zip(dayTypeNames(profiles)).map { (profile, name) ->
+            DayTypeItem(
+                name = name,
+                rawLabel = profile.label,
+                dayCount = profile.dayCount,
+                sharePercent = (profile.dayCount * 100f / total).roundToInt(),
+                description = dayTypeDescription(profile.traits),
+                statsLine = "Mood ${profile.averageMood?.let { "%.1f".format(it) } ?: "–"}" +
+                    " · Habits ${profile.averageCompletion?.let { "${(it * 100f).roundToInt()}%" } ?: "–"}" +
+                    " · Spend ${"%.2f".format(profile.averageSpend)}/day",
+            )
+        }
     }
 
     private fun mapRelationships(
@@ -305,6 +353,11 @@ class InsightsViewModel(
                     title = "$ifText → $thenText",
                     detail = "Happened on $confidence% of those days, " +
                         "%.1f× more often than usual.".format(rule.lift),
+                    strength = rule.confidence.coerceIn(0f, 1f),
+                    isNegative = false,
+                    debugDetail = "support %.2f, confidence %.2f, lift %.2f, n=%d".format(
+                        rule.support, rule.confidence, rule.lift, rule.sampleSize,
+                    ),
                 )
             }
         } else {
@@ -317,6 +370,13 @@ class InsightsViewModel(
                     RelationshipItem(
                         title = "$a & $b",
                         detail = correlationSentence(pair),
+                        strength = abs(pair.coefficient).coerceIn(0f, 1f),
+                        isNegative = pair.coefficient < 0,
+                        debugDetail = "ρ=%.2f, p=%s, n=%d".format(
+                            pair.coefficient,
+                            pair.pValue?.let { "%.3f".format(it) } ?: "–",
+                            pair.sampleSize,
+                        ),
                     )
                 }
         }
@@ -325,7 +385,7 @@ class InsightsViewModel(
     private fun correlationSentence(pair: CorrelationPair): String {
         if (pair.strengthLabel == "Negligible") return "No clear link between these."
         val direction = if (pair.coefficient > 0) {
-            "They tend to go up and down together."
+            "They tend to rise and fall together."
         } else {
             "When one goes up, the other tends to go down."
         }
