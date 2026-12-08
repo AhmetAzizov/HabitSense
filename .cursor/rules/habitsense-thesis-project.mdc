@@ -1,5 +1,5 @@
 ---
-description: HabitSense thesis project context, architecture, and completed foundation milestones
+description: HabitSense thesis project context, architecture, and current app rules
 alwaysApply: true
 ---
 
@@ -26,10 +26,13 @@ Room entities:
 - `ExpenseLogEntity` (multiple entries per day allowed)
 - `ExperimentRunEntity` (strategy execution metrics for thesis evaluation)
 
+`HabitSenseDatabase` is version 2 with `exportSchema = false`. `DatabaseProvider` uses `fallbackToDestructiveMigration`.
+
 Key files:
 - `app/src/main/java/com/azizov/habitsense/data/local/entity/*`
 - `app/src/main/java/com/azizov/habitsense/data/local/dao/*`
 - `app/src/main/java/com/azizov/habitsense/data/local/HabitSenseDatabase.kt`
+- `app/src/main/java/com/azizov/habitsense/data/local/DatabaseProvider.kt`
 
 ## Feature Pipeline (Completed Foundation)
 - `DailyData` aggregates one day across habits/mood/expenses
@@ -40,6 +43,7 @@ Key files:
 - `ClusteringFeatureBuilder` produces standardized 4-dim vectors (ClusteringFeatureSchema v2) for K-Means
 - `HabitPredictionFeatureSchema` and `ClusteringFeatureSchema` (in `FeatureSchema.kt`) define method-specific feature contracts; there is no variable-size all-habits vector on `DailyData`
 - `DailyDataRepository.getHabitIds()` returns every habit ID in Room; list order is not a feature contract—callers use it to enumerate habits for predictions, dataset rows, and correlation items
+- `getHabits()` is the same list with names, used by Insights. `getEarliestDateString()` is the minimum of the earliest habit `createdAtDateString`, `MoodLogDao.getEarliestDate()`, and `ExpenseLogDao.getEarliestDate()`, or `null` on an empty database. Habit logs are not checked, because `setHabitCompletion` rejects a log before the habit's creation date
 
 Key files:
 - `app/src/main/java/com/azizov/habitsense/domain/model/DailyData.kt`
@@ -85,31 +89,42 @@ Performance tracking (`domain/ai/experiment/`):
 - `StrategyExecutor.executeAndLog(ExperimentContext(...), qualityOf) { ... }` persists runs in `ExperimentRunEntity`; set `ExperimentContext.featureSchemaVersion` to the schema that matches the run (e.g. `HabitPredictionFeatureSchema.VERSION` for TFLite prediction, `0` for baselines)
 - Evaluation (`domain/ai/evaluation/`): threshold metrics use each predictor's own `predictedComplete`, so a tuned threshold is scored as the app applies it; clustering is scored by silhouette in shared standardized feature space; correlation is scored by planted-effect recovery (MOOD_COMPLETION, LOW_MOOD_SPEND) with control scenarios, and Spearman `CorrelationPair` carries `pValue` and `sampleSize`
 
-## Planned UI Direction (Not Yet Implemented)
-- Today tab: fast daily input
-- Domains tab: historical charts/trends
-- Insights tab: thesis intelligence screen (predictions, clusters, correlations, advice)
+## UI (Implemented)
+Three bottom-nav tabs live in `ui/navigation/HabitSenseApp.kt`. `HabitSenseApplication` exposes `database`, `dailyDataRepository`, `strategyFactory`, and `strategyExecutor`. `InsightsViewModel` builds its own `InsightsPipeline`; the application does not hold one. `SyntheticDataGenerator` and `HabitPredictionDatasetRepository` are test-only. Do not seed the product UI.
 
-## Implementation Rules for Future Work
-- Edit habits with `HabitDao.update`; `HabitDao.insert` is a plain insert and fails for an existing id (no REPLACE, which would cascade-delete logs)
+Shared composables in `ui/common` (reuse them; do not copy one per tab): `HabitRow`, `MoodPicker`, `ExpenseRow`, `SectionCard`, `EmptyState`, `ChoiceChipRow`, `TrendChart`. Charts use Vico 1.16.0 (`Chart(chart, model)`). Do not move to Vico 3.x without upgrading Kotlin and Compose.
+
+- **Today** (`TodayViewModel`): `combine`s `observeHabits`, `observeHabitLogs`, `observeMoodLogs`, and `observeExpenses` for `(today, today)` in `viewModelScope`. Shows habits with `createdAtDateString <= today`; a habit with no log is unchecked (missed). Habit add and expense save share one `isSaving` flag, set before the coroutine starts. The expense amount draft accepts `,` or `.`. Each write uses the `dateString` captured when its event arrives. `ScreenResumed` restarts collection when `DateStringUtils.format(LocalDate.now())` changes and keeps drafts. If the screen stays in the foreground across midnight, writes stay on the previous day until the next resume.
+- **Domains** (`DomainsViewModel`): collects `observeDailyDataRange(start, yesterday)`. The repository combines the four DAO flows. Chips (`ChoiceChipRow`): 7 / 30 / 90 days, default 30. The ViewModel only maps `DailyData` to chart points. Completion omits days with no active habit; mood omits days with no log; spend plots `0`, and that card is empty only when the window has no expenses. `ScreenResumed` moves the window after midnight.
+- **Insights** (`InsightsViewModel`, `domain/ai/InsightsPipeline.kt`): no live Flow. One snapshot — `getHabits()`, `buildDailyDataRange(start, yesterday)`, `InsightsPipeline.run` — on ViewModel creation, Baseline/Complex or range change, Refresh, and `ScreenResumed` only when yesterday's date changed. A tab switch restores the last snapshot. Chips: 30 / 90 / 180 / All, default 90. All starts at `getEarliestDateString()`. Predictions target today; history ends yesterday. If that start is null, after yesterday, or no day has an active habit, a mood, or an expense, the tab shows "Not enough data" and does not run strategies. The ViewModel formats outputs (`ui/insights/InsightsLabels.kt` turns variable and item ids into habit names, and names day types). Day types come from `InsightsResult.dayTypes`, built by `domain/ai/DayTypeSummarizer.kt` (raw per-cluster means plus `DayTrait`s), and are drawn as a share bar and a calendar grid (`ui/insights/DayTypeCharts.kt`). It does not re-threshold, score, or rebuild features. A failed snapshot clears the previous results and the saved input. Cancellation is rethrown; any other exception becomes `errorMessage`.
+- **Debug day** (`DebugDayViewModel`, route `debug_day`): debuggable builds only (`FLAG_DEBUGGABLE`), opened from a Today button, not a bottom-bar destination. Observes one selected day, including days before or after today. Day arrows use `DateStringUtils.plusDays` with no clamp. The creation-date draft starts as the selected day. Changing day clears drafts and restarts collection. There is no resume snap to today.
+
+**Thesis logging.** `InsightsPipeline.run` is synchronous and writes nothing. `runAndLog` runs only from the debug **Log thesis run** button (`InsightsScreen(showDebugDetails = isDebuggable)`, which also shows strategy names and raw statistics). It re-runs the saved `InsightsInput` on `Dispatchers.Default` and does not re-read Room. It writes 3 `experiment_runs` rows with `runLabel = insights-manual` and no `qualityOf`. `featureSchemaVersion` is the schema version for COMPLEX habit prediction and COMPLEX day clustering, and `0` for both baselines and for correlation in either mode. A TFLite fallback still logs the prediction schema version. These rows go to on-device `habitsense.db`. The app has no CSV export for them; `ExperimentRunCsvExporter` is called from androidTest only.
+
+UI writes go through `addHabit`, `setHabitCompletion`, `setMood`, `addExpense`, and `deleteExpense`. Habit rename and habit delete are not on the repository yet. There is no delete for a single habit log or mood log, and no expense update. Only `IllegalArgumentException` is caught on Today and Debug day writes. Habit toggles, mood, and expense deletes are not behind `isSaving`.
+
+## Implementation Rules
+- Edit habits with `HabitDao.update`; `HabitDao.insert` is a plain insert and fails for an existing id (no REPLACE, which would cascade-delete logs). Add repository methods for rename and delete before the UI calls the DAO
 - Do not break `dateString` grouping semantics
 - Do not treat a habit as missed before its `createdAtDateString`
-- An active habit with no log that day counts as missed; Insights ranges should end yesterday so a partially logged today is not scored
-- Run strategies and `StrategyExecutor.executeAndLog` off the main thread (`Dispatchers.Default`)
+- An active habit with no log that day counts as missed. Domains and Insights windows end yesterday so a partially logged today is not scored
+- Run strategies, `InsightsPipeline`, and `StrategyExecutor.executeAndLog` off the main thread (`Dispatchers.Default`)
 - Room uses destructive migration: any entity change wipes data; add a `Migration` before collecting real-user data
 - `docs/PIPELINE_OVERVIEW.md` is the UI integration map and holds the thesis result tables (incl. the `3721eccb` threshold ablation); keep it in sync
-- Keep analytics out of ViewModels: ViewModels call repositories and strategies and map domain results to UI state; do not reimplement scoring, thresholds, or feature building in the UI layer
-- Build shared UI pieces once (habit row, mood picker, section card, empty state) and reuse them across Today, Domains, and Insights; do not copy the same composable per tab
+- Keep analytics out of ViewModels. Insights calls `InsightsPipeline`; it does not call strategies itself. Do not reimplement scoring, thresholds, or feature building in the UI layer
+- Reuse `ui/common` (`HabitRow`, `MoodPicker`, `ExpenseRow`, `SectionCard`, `EmptyState`, `ChoiceChipRow`, `TrendChart`). Do not copy the same composable per tab
 - Composables do not touch Room or DAOs. A screen reads one UI state from its ViewModel; DAOs are reached only through a repository
-- One ViewModel per tab (`TodayViewModel`, `DomainsViewModel`, `InsightsViewModel`), each with one UI state. No app-wide ViewModel. Tabs share data through Room, not through a shared ViewModel
+- One ViewModel per screen (`TodayViewModel`, `DomainsViewModel`, `InsightsViewModel`, and `DebugDayViewModel` for the debug route), each with one UI state. No app-wide ViewModel. Tabs share data through Room, not through a shared ViewModel
 - One UI state per screen: a single immutable `data class` (fields, field errors, loading, content). Hold it as `var state by mutableStateOf(ScreenState()) private set`. The composable does not keep its own copy of that data and does not collect Flows
 - User actions are a `sealed class` of events with PascalCase names (`UpdateMood`, `SaveExpense`). The screen calls one `onEvent`; the ViewModel `when`s and updates state with `copy`. The ViewModel sets loading and errors itself. Do not send a "set loading" event from the screen
-- Room `Flow` only feeds that state. Repository functions wrap the DAO `observe*` queries. Today and Domains `combine` those flows in `viewModelScope` and assign `state` from each emission. A saved row shows up on the next emission; do not also patch the list in the event handler. Draft text fields are `copy` only, until save
-- Insights does not collect a live flow to re-run strategies. It takes one snapshot with `buildDailyDataRange` when the screen opens or the range or strategy mode changes, and runs that work on `Dispatchers.Default`
-- Bottom navigation keeps each tab's back stack entry (`saveState` / `restoreState`), so a tab switch does not clear that tab's ViewModel
-- Today's `dateString` comes only from `DateStringUtils.format(LocalDate.now())`. Do not format dates by hand or from epoch milliseconds
-- Validate on write in the repository: mood is 1..5, expense amounts are > 0. Room does not enforce either
-- Do not call `StrategyExecutor` on every Insights visit. Log a run only from an explicit thesis or debug action, so `experiment_runs` stays an evaluation log
+- Room `Flow` only feeds that state. Repository functions wrap the DAO `observe*` queries. Today `combine`s the four `observe*` flows in `viewModelScope`. Domains collects `observeDailyDataRange`, which combines inside the repository. Assign `state` from each emission. A saved row shows up on the next emission; do not also patch the list in the event handler. Draft text fields are `copy` only, until save
+- Insights does not collect a live flow. Snapshot on ViewModel creation, range or strategy-mode change, Refresh, and `ScreenResumed` only when yesterday changed. Run that work on `Dispatchers.Default`
+- Bottom navigation keeps each tab's back stack entry (`saveState` / `restoreState` / `launchSingleTop`), so a tab switch does not clear that tab's ViewModel
+- Today's `dateString` comes only from `DateStringUtils.format(LocalDate.now())`. Debug day uses `DateStringUtils.plusDays` / `minusDays`. Do not format dates by hand or from epoch milliseconds
+- Validate on write in the repository: mood is 1..5, expense amounts are finite and > 0, habit names are non-blank after trim, and a habit log cannot precede `createdAtDateString`. Room does not enforce mood or amount
+- Do not call `StrategyExecutor` on an Insights visit, range change, or mode change. The only app path is the debug **Log thesis run** button via `InsightsPipeline.runAndLog`, so `experiment_runs` stays an evaluation log
+- Do not wire `SyntheticDataGenerator` into the product UI
+- Close `StrategyFactory` at process teardown. Do not close a predictor returned by `habitPredictor`
 - Instrumented tests use `Room.inMemoryDatabaseBuilder` and must not open `DatabaseProvider` or `habitsense.db`. `android.injected.androidTest.leaveApksInstalledAfterRun=true` keeps the debug app installed after `connectedDebugAndroidTest`, so a test run does not uninstall the app and wipe on-device user data
 - Preserve feature schema versioning when changing ML inputs or builder semantics
 - Prefer method-specific feature builders for analytics inputs

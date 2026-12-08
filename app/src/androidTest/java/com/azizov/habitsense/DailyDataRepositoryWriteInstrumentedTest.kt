@@ -147,6 +147,17 @@ class DailyDataRepositoryWriteInstrumentedTest {
     }
 
     @Test
+    fun getEarliestDateString_returnsMinAcrossTables() = runBlocking {
+        assertNull(repository.getEarliestDateString())
+
+        repository.addHabit("Read", "2026-01-05")
+        repository.setMood("2026-01-03", mood = 3)
+        repository.addExpense("2026-01-04", 5.0, note = null)
+
+        assertEquals("2026-01-03", repository.getEarliestDateString())
+    }
+
+    @Test
     fun observeDailyDataRange_matchesBuildDailyDataRange() = runBlocking {
         val habitAId = repository.addHabit("Read", "2026-01-01")
         val habitBId = repository.addHabit("Run", "2026-01-03")

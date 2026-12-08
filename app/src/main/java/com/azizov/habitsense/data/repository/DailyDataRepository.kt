@@ -97,6 +97,14 @@ class DailyDataRepository(
 
     suspend fun getHabitIds(): List<Long> = habitDao.getAll().map { it.id }
 
+    suspend fun getHabits(): List<HabitEntity> = habitDao.getAll()
+
+    suspend fun getEarliestDateString(): String? = listOfNotNull(
+        habitDao.getAll().minOfOrNull { it.createdAtDateString },
+        moodLogDao.getEarliestDate(),
+        expenseLogDao.getEarliestDate()
+    ).minOrNull()
+
     suspend fun buildDailyData(dateString: String): DailyData {
         val habits = habitDao.getAll()
         return buildDailyDataForDate(dateString, habits)

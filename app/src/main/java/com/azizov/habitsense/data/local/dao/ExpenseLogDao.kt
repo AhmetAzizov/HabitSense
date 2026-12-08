@@ -39,6 +39,9 @@ interface ExpenseLogDao {
     @Query("DELETE FROM expense_logs WHERE id = :expenseId")
     suspend fun deleteById(expenseId: Long): Int
 
+    @Query("SELECT MIN(dateString) FROM expense_logs")
+    suspend fun getEarliestDate(): String?
+
     @Query("DELETE FROM expense_logs")
     suspend fun deleteAll()
 }

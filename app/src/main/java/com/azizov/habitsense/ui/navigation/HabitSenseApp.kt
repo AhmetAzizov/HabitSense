@@ -92,7 +92,7 @@ fun HabitSenseApp(modifier: Modifier = Modifier) {
                 DomainsScreen()
             }
             composable(TopLevelDestination.INSIGHTS.route) {
-                InsightsScreen()
+                InsightsScreen(showLogRun = isDebuggable)
             }
             composable(DEBUG_DAY_ROUTE) {
                 DebugDayScreen(onBack = { navController.popBackStack() })

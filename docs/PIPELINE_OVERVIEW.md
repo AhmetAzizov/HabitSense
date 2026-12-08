@@ -10,7 +10,7 @@ Room (habits, logs, mood, expenses, experiment_runs)
 DailyDataRepository  →  one DailyData per dateString (active habits, mood, expenses)
         ↓
 ┌───────────────────────────────────────────────────────────────┐
-│  Consumers (today + future Insights)                          │
+│  Consumers (Today, Domains, Insights)                         │
 │  • HabitPredictionDatasetRepository → CSV / training rows     │
 │  • StrategyFactory (BASELINE | COMPLEX) → analytics insights   │
 │  • StrategyExecutor → timing/memory → experiment_runs         │
@@ -41,7 +41,7 @@ DailyDataRepository  →  one DailyData per dateString (active habits, mood, exp
 | `expense_logs` | `id` autogen, index on `dateString` | many rows per day; `amount` > 0 (enforced by `DailyDataRepository.addExpense`), optional `note` |
 | `experiment_runs` | `id` autogen | one row per `StrategyExecutor` run |
 
-App wiring: `HabitSenseApplication` exposes `database`, `dailyDataRepository`, `strategyFactory`, `strategyExecutor`. `SyntheticDataGenerator` and `HabitPredictionDatasetRepository` are built only inside instrumented tests. Reactive screens get Flows from `DailyDataRepository.observe*`, which wraps the DAO `observe*` queries.
+App wiring: `HabitSenseApplication` exposes `database`, `dailyDataRepository`, `strategyFactory`, `strategyExecutor`. `InsightsViewModel` builds its own `InsightsPipeline(strategyFactory, strategyExecutor)`; the application does not hold one. `SyntheticDataGenerator` and `HabitPredictionDatasetRepository` are built only inside instrumented tests. Reactive screens get Flows from `DailyDataRepository.observe*`, which wraps the DAO `observe*` queries.
 
 ## Data-layer rules (for UI)
 
@@ -85,10 +85,10 @@ Feature vectors come from **method-specific builders** (`HabitPredictionFeatureB
 | Day “types” | Fixed rules (`BalancedDay`, …); high spend = above median daily spend in range | K-Means (k=4, seeded k-means++) on 4 standardized behaviour features (ClusteringFeatureSchema v2) |
 | Relationships | Spearman rank correlations (pairwise deletion for mood; skips `habit_completion_rate` vs individual habits) | Apriori 1-to-1 rules with per-rule denominators (only days both variables observed), `minLift` 1.1; high spend uses same median as heuristic |
 
-**Strategy call shape (what Insights will do):**
+**Strategy call shape** (implemented by `InsightsPipeline.run` in `domain/ai/InsightsPipeline.kt`; `InsightsInput` rejects an empty range and a target date that is not after the last history day):
 
 1. `dailyRange` = `buildDailyDataRange(start, end)` (or trailing window).
-2. `habitIds` = `getHabitIds()`.
+2. `habitIds` = `getHabitIds()` (Insights uses `getHabits().map { it.id }`, the same list, because it also needs names).
 3. **Predict:** `history` = days strictly before `targetDateString` (TFLite needs at least 7 prior days or it falls back to moving average); `habitPredictor.predict(history, targetDateString, habitIds)`.
 4. **Cluster:** `dayClusterer.cluster(dailyRange, habitIds)` (clusterers use fixed daily features; `habitIds` is for API consistency).
 5. **Correlate:** `correlationAnalyzer.analyze(dailyRange, habitIds)` (inactive days skipped via `completionFor`).
@@ -109,7 +109,7 @@ Feature vectors come from **method-specific builders** (`HabitPredictionFeatureB
 
 "High spend" is `expenseTotal` strictly above the median daily total of the input range (days with no expenses count as 0). If most days have no expenses (median 0), the threshold falls back to the median of days with expenses, so a sparse spender's every purchase is not high spend. Synthetic data has expenses on ~75% of days, so the fallback never triggers in the evaluation runs.
 
-**Experiment logging** (`domain/ai/experiment/`): wrap a strategy call in `StrategyExecutor.executeAndLog(ExperimentContext(...), qualityOf = { … }) { … }`. Build `ExperimentContext` with `StrategyTask`, `StrategyMode` (or `null` for reference predictors), `featureSchemaVersion` (`HabitPredictionFeatureSchema.VERSION` for TFLite, `0` for baselines), date range, `inputDayCount`, `habitCount`, and optional `runLabel` for grouped exports.
+**Experiment logging** (`domain/ai/experiment/`): wrap a strategy call in `StrategyExecutor.executeAndLog(ExperimentContext(...), qualityOf = { … }) { … }`. Build `ExperimentContext` with `StrategyTask`, `StrategyMode` (or `null` for reference predictors), `featureSchemaVersion` (`HabitPredictionFeatureSchema.VERSION` for TFLite, `ClusteringFeatureSchema.VERSION` for K-Means, `0` for every baseline and for both correlation analyzers; see the Insights logging table), date range, `inputDayCount`, `habitCount`, and optional `runLabel` for grouped exports.
 
 ## Training vs on-device
 
@@ -263,7 +263,8 @@ Export: timestamped `Downloads/HabitSense/cluster_correlation_runs_<yyyyMMdd_HHm
 | **Smoke** | Strategies run; TFLite loads; experiment row inserted. |
 | **Correctness** | Dataset labels match Room; moving average matches hand calculation; heuristic rules match days that satisfy them; on a short seeded dataset, moving-average accuracy is above 0.55 and TFLite is not constant (predicted-complete share < 1, balanced accuracy > 0.5); TFLite falls back until 7 days of history; a habit created later stays inactive on earlier dates even if a log exists. Quality claims still come from `PredictionEvaluationInstrumentedTest`. |
 | **Data-layer safety** (`DataLayerSafetyInstrumentedTest`) | `HabitDao.update` keeps logs; `insert` with an existing id fails and keeps logs; `deleteById` cascades only that habit's logs; same-day habit/mood inserts replace in one row; `StrategyFactory` caches one TFLite predictor, a closed predictor fails fast, and a new one is created after `close()`. |
-| **Repository writes** (`DailyDataRepositoryWriteInstrumentedTest`) | `addHabit` trims and rejects blank names / invalid dates; `setHabitCompletion` keeps one row per habit-day and rejects unknown habits and dates before creation; `setMood` rejects 0 and 6 and replaces same-day; `addExpense` rejects 0, negative, NaN and allows many per day; `deleteExpense` returns true then false; `observe*` throws on `start > end` before collection; `observeDailyDataRange` equals `buildDailyDataRange` for the same range. |
+| **Repository writes** (`DailyDataRepositoryWriteInstrumentedTest`) | `addHabit` trims and rejects blank names / invalid dates; `setHabitCompletion` keeps one row per habit-day and rejects unknown habits and dates before creation; `setMood` rejects 0 and 6 and replaces same-day; `addExpense` rejects 0, negative, NaN and allows many per day; `deleteExpense` returns true then false; `observe*` throws on `start > end` before collection; `observeDailyDataRange` equals `buildDailyDataRange` for the same range; `getEarliestDateString` is `null` on an empty DB and the minimum across earliest habit creation, mood, and expense dates otherwise. |
+| **Insights pipeline** (`InsightsPipelineInstrumentedTest`) | Baseline `run` returns predictions, clusters, and correlations without writing `experiment_runs`; `runAndLog` inserts three rows with `runLabel = insights-manual` and per-task `featureSchemaVersion` (complex prediction/clustering use schema versions, correlation always `0`); invalid `InsightsInput` (target not after history) throws. |
 | **`DebugDayScreenInstrumentedTest`** | Drives the debug screen against an in-memory database and covers day arrows, creation date, per-day completion, mood, expense entry and delete, rejected input, draft clearing, and the Today entry button. It does not open `DatabaseProvider` or launch `MainActivity`. |
 
 androidTest is a **safety net** for pipeline semantics. Numerical baseline-vs-complex tables: habit prediction (`PredictionEvaluationInstrumentedTest`, Logcat `HabitSenseEval`) and clustering/correlation planted-effect recovery (`ClusteringCorrelationEvaluationInstrumentedTest`, Logcat `HabitSenseEval4`).
@@ -278,13 +279,14 @@ The composable reads one `var state by mutableStateOf(...) private set`. It neve
 
 | Call | Behavior | Use it for |
 |------|----------|------------|
-| DAO `suspend` (`getAll`, `getBetweenDates`) and `DailyDataRepository.buildDailyDataRange` | One result, then done | Insights snapshot |
+| DAO `suspend` (`getAll`, `getBetweenDates`) and `DailyDataRepository.buildDailyDataRange`, `getHabits`, `getEarliestDateString` | One result, then done | Insights snapshot |
 | DAO `observe*` (`observeAll`, `observeBetweenDates`) and `DailyDataRepository.observeDailyDataRange` | Current rows, then a new list every time that table changes. Room queries off the main thread; collect from `viewModelScope` | Today (per-table `observe*`); Domains (`observeDailyDataRange`) |
 
 `DailyDataRepository` exposes:
 
 - `observeHabits()` and `observeHabitLogs`, `observeMoodLogs`, `observeExpenses` (each takes `startDate, endDate`) — wrap the DAO `observe*` queries; the ViewModel depends on the repository.
 - `observeDailyDataRange(startDate, endDate)` — one `DailyData` per calendar day, built with the same `buildDailyDataFromRaw` logic as `buildDailyDataRange`; re-emitted when any of the four tables changes.
+- `getHabits()`, `getEarliestDateString()`, `buildDailyDataRange`, `getHabitIds()` — one-shot suspend APIs for Insights snapshots. `getEarliestDateString()` is the minimum of the earliest habit `createdAtDateString`, `MoodLogDao.getEarliestDate()`, and `ExpenseLogDao.getEarliestDate()` (`SELECT MIN(dateString)`, no schema change), or `null` on an empty database. Habit logs are not checked because `setHabitCompletion` rejects logs before a habit's creation date.
 - Writes validate on the way in (mood 1..5, amount > 0, valid `dateString`, no habit log before `createdAtDateString`) and throw `IllegalArgumentException` on bad input.
 
 **Today tab** combines the four repository `observe*` Flows in the ViewModel for `(today, today)`, mapping to a content snapshot, then `.collect { state = state.copy(<content fields>, isLoading = false) }` inside `init` (or after a date switch). Content fields are replaced on each emission; draft text and field errors are kept via `copy`, so typing isn't erased when Room emits. After a `suspend` insert, Room emits the new list. The event handler does not also edit the saved list. Text the user is still typing is not a database change: `onEvent` updates drafts with `state = state.copy(...)` until they save.
@@ -307,13 +309,40 @@ Habit and expense saves share one `isSaving` flag, set before the coroutine star
 
 Collection starts when the ViewModel is created and stops when it is cleared. Bottom navigation must keep each tab's back stack entry (`saveState` / `restoreState`), so switching tabs does not cancel that collection or drop the screen state.
 
-Insights does not `combine` the year and re-run TFLite, K-Means, or Apriori on every checkbox. It calls `buildDailyDataRange(start, yesterday)` and `getHabitIds()` when the screen opens or the user changes the range or the strategy mode, on `Dispatchers.Default`.
+**Insights tab** does not collect a Flow. It takes one snapshot when the ViewModel is created, when the user changes Baseline/Complex or the range chips (shared `ChoiceChipRow`: 30 / 90 / 180 / All, default 90), on **Refresh**, and on `ScreenResumed` only if yesterday's date changed. A plain tab visit does not re-run the strategies, so data written later (for example past days from the debug day screen) appears after Refresh. Every window ends yesterday and predictions target today. Range **All** starts at `getEarliestDateString()`; if that is null or after yesterday, the tab shows "Not enough data".
+
+The snapshot (`getHabits`, `buildDailyDataRange(start, yesterday)`, then `InsightsPipeline.run`) runs inside `withContext(Dispatchers.Default)`. A new snapshot cancels the previous job, and its result is dropped when `withContext` returns. If no day in the window has an active habit, a mood log, or an expense, the strategies are not run and the tab shows "Not enough data". A habit that exists but was never logged counts as activity, with all its days missed (no log = missed). Starting a new snapshot clears the previous error. If a snapshot throws, the tab also clears the previous results and the saved input before showing the error, so it never shows one mode's results under the other mode's chip, and **Log thesis run** cannot log that failed input. Cancellation is rethrown; any other exception becomes `errorMessage`. This is broader than Today's `IllegalArgumentException`-only catch because a TFLite/native failure must not crash the tab.
+
+| Card | Source | Display rule |
+|------|--------|--------------|
+| Today's outlook | `HabitPredictionInsight` for `targetDateString = today`, history strictly before it | Habits with `createdAtDateString <= today` only; `probabilityComplete` as a percent with a progress bar, and the strategy's own `predictedComplete` ("Likely"/"Unlikely", never re-thresholded); least likely first. A non-empty `fallbackHabitIds` shows "Some habits use your recent average until there are 7 days of history" (with 30+ day windows this usually means the model failed to load; with **All** it can be a short history) |
+| Your day types | `InsightsResult.dayTypes` (`DayTypeSummarizer`) and `DayClusterInsight.assignments` | One profile per cluster, largest first: name, share, a stacked share bar, a one-line description, and raw means (mood over logged days, completion over days with an active habit, spend over all days). Heuristic labels map to fixed names (`BalancedDay` → "Balanced days" and so on). K-Means `Cluster0..3` are named from `DayTrait`s: a trait is set when the cluster mean is at least 0.5 population SD from the run mean of that feature (e.g. high mood + high completion → "Great days"); duplicate names get the next trait, then a number. A calendar grid (weeks as columns, Monday..Sunday rows) colors each day by type; tapping a day shows its date and type |
+| Patterns | `CorrelationInsight` | Baseline: top 5 Spearman pairs by abs(ρ), as a plain sentence (strength, direction, and "It may be chance." when p ≥ 0.05 or p is null; "No clear link" when Negligible). Complex: top 5 Apriori rules (already sorted by lift), as "A → B" with confidence as a percent and lift as "×N more often than usual". Variable and item ids become readable names via `ui/insights/InsightsLabels.kt`; a deleted habit shows as `Habit #<id>` |
+
+Debuggable builds (`InsightsScreen(showDebugDetails = ...)`) also show the strategy name and version on each card, K-Means `k`/iterations/convergence, each day type's raw cluster label, and raw statistics (ρ, p, n; support, confidence, lift, n). The modes are labelled **Basic** (`BASELINE`) and **Advanced (AI)** (`COMPLEX`).
+
+`DayTypeSummarizer` (`domain/ai/DayTypeSummarizer.kt`) only describes clusters after the fact. It does not change assignments, it is not part of the strategy output that `runAndLog` measures, and it does not touch `experiment_runs`.
+
+The ViewModel only formats these outputs; scoring, thresholds, and feature building stay in the strategies.
+
+**Thesis logging from the app.** `InsightsPipeline.run` is synchronous and writes nothing. `InsightsPipeline.runAndLog(input, runLabel)` calls `StrategyExecutor.executeAndLog` three times (predict, cluster, correlate) and returns the three `runId`s. Every context gets the strategy's own name and version, `mode`, the input date range, `inputDayCount`, and `habitCount`; prediction also gets `parameters = {targetDate}`. No `qualityOf` is passed, because there is no ground truth on device. `featureSchemaVersion` follows the evaluation tests:
+
+| Task | Baseline | Complex |
+|------|----------|---------|
+| `HABIT_PREDICTION` | `0` (MovingAverage) | `HabitPredictionFeatureSchema.VERSION` (TFLite; a fallback still logs this version, and `outputSummaryJson.fallbackUsed` records it) |
+| `DAY_CLUSTERING` | `0` (HeuristicRules) | `ClusteringFeatureSchema.VERSION` (K-Means) |
+| `CORRELATION` | `0` (Spearman) | `0` (Apriori) |
+
+Only debuggable builds show **Log thesis run** (same `FLAG_DEBUGGABLE` gate as the debug day button, passed as `InsightsScreen(showDebugDetails = ...)`). It is the only app path that writes `experiment_runs`.
+- It re-runs the strategies on the exact `InsightsInput` behind the displayed results; it does not re-read Room. It is ignored while a snapshot is loading or a log is in progress (`isLogging`).
+- It writes 3 rows with `runLabel = insights-manual` and shows their ids.
+- These rows go to the on-device `habitsense.db`, not to an in-memory test database. The app has no CSV export for them; `ExperimentRunCsvExporter` is only called from androidTest. Filter by `runLabel` to keep them apart from evaluation runs.
 
 ## Typical real-user flow (what UI will mirror)
 
 1. User logs habits/mood/expenses (Today tab → Room).
-2. Insights loads `buildDailyDataRange(start, end)` and `getHabitIds()`.
-3. User picks strategy mode (or app defaults): predict / cluster / correlate.
-4. Optional: `StrategyExecutor` logs the run (with the appropriate `featureSchemaVersion`) for thesis metrics later.
+2. Insights loads `getHabits()`, `buildDailyDataRange(start, yesterday)`, and runs all three strategies for the selected mode.
+3. User switches Baseline vs Complex or the date range to compare methods on the same snapshot.
+4. Optional (debug): **Log thesis run** writes three `experiment_runs` rows via `InsightsPipeline.runAndLog`.
 
 Synthetic data is generated only by instrumented tests (`SyntheticDataGenerator`); the app itself has no seed path. Past dates are written from the debug day screen with the same repository calls.

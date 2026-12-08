@@ -37,6 +37,9 @@ interface MoodLogDao {
     )
     fun observeBetweenDates(startDate: String, endDate: String): Flow<List<MoodLogEntity>>
 
+    @Query("SELECT MIN(dateString) FROM mood_logs")
+    suspend fun getEarliestDate(): String?
+
     @Query("DELETE FROM mood_logs")
     suspend fun deleteAll()
 }

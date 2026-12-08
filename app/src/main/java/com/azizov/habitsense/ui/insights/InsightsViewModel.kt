@@ -5,46 +5,361 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
+import androidx.lifecycle.viewModelScope
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
 import com.azizov.habitsense.HabitSenseApplication
+import com.azizov.habitsense.data.local.entity.HabitEntity
 import com.azizov.habitsense.data.repository.DailyDataRepository
+import com.azizov.habitsense.domain.ai.InsightsInput
+import com.azizov.habitsense.domain.ai.InsightsPipeline
+import com.azizov.habitsense.domain.ai.InsightsResult
 import com.azizov.habitsense.domain.ai.StrategyFactory
 import com.azizov.habitsense.domain.ai.StrategyMode
 import com.azizov.habitsense.domain.ai.experiment.StrategyExecutor
+import com.azizov.habitsense.domain.ai.model.CorrelationInsight
+import com.azizov.habitsense.domain.ai.model.CorrelationPair
+import com.azizov.habitsense.domain.ai.model.DayClusterInsight
+import com.azizov.habitsense.domain.ai.model.HabitPredictionInsight
+import com.azizov.habitsense.domain.util.DateStringUtils
+import java.time.LocalDate
+import kotlin.math.abs
+import kotlin.math.roundToInt
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+
+enum class InsightsRange(val days: Int?, val label: String) {
+    DAYS_30(30, "30 days"),
+    DAYS_90(90, "90 days"),
+    DAYS_180(180, "180 days"),
+    ALL(null, "All"),
+}
+
+data class PredictionItem(
+    val habitName: String,
+    val probabilityPercent: Int,
+    val predictedComplete: Boolean,
+)
+
+data class DayTypeItem(
+    val label: String,
+    val dayCount: Int,
+    val sharePercent: Int,
+)
+
+data class RelationshipItem(
+    val title: String,
+    val detail: String,
+)
 
 data class InsightsState(
     val strategyMode: StrategyMode = StrategyMode.BASELINE,
-    val isLoading: Boolean = false,
+    val range: InsightsRange = InsightsRange.DAYS_90,
+    val startDate: String = "",
+    val endDate: String = "",
+    val targetDate: String = "",
+    val hasData: Boolean = false,
+    val predictionStrategy: String = "",
+    val predictionUsedFallback: Boolean = false,
+    val predictions: List<PredictionItem> = emptyList(),
+    val clusterStrategy: String = "",
+    val clusterDetail: String? = null,
+    val dayTypes: List<DayTypeItem> = emptyList(),
+    val correlationStrategy: String = "",
+    val relationships: List<RelationshipItem> = emptyList(),
+    val isLoading: Boolean = true,
+    val isLogging: Boolean = false,
+    val logMessage: String? = null,
     val errorMessage: String? = null,
-    val isEmpty: Boolean = true,
 )
 
 sealed class InsightsEvent {
     data class SelectStrategyMode(val mode: StrategyMode) : InsightsEvent()
+    data class SelectRange(val range: InsightsRange) : InsightsEvent()
+    data object Refresh : InsightsEvent()
+    data object ScreenResumed : InsightsEvent()
+    data object LogThesisRun : InsightsEvent()
     data object DismissError : InsightsEvent()
 }
 
 class InsightsViewModel(
-    @Suppress("unused") private val dailyDataRepository: DailyDataRepository,
-    @Suppress("unused") private val strategyFactory: StrategyFactory,
-    @Suppress("unused") private val strategyExecutor: StrategyExecutor,
+    private val dailyDataRepository: DailyDataRepository,
+    strategyFactory: StrategyFactory,
+    strategyExecutor: StrategyExecutor,
 ) : ViewModel() {
+
+    private val pipeline = InsightsPipeline(strategyFactory, strategyExecutor)
 
     var state by mutableStateOf(InsightsState())
         private set
+
+    private var loadJob: Job? = null
+    private var lastInput: InsightsInput? = null
+
+    init {
+        load()
+    }
 
     fun onEvent(event: InsightsEvent) {
         when (event) {
             is InsightsEvent.SelectStrategyMode -> {
                 if (event.mode == state.strategyMode) return
                 state = state.copy(strategyMode = event.mode)
+                load()
             }
+            is InsightsEvent.SelectRange -> {
+                if (event.range == state.range) return
+                state = state.copy(range = event.range)
+                load()
+            }
+            InsightsEvent.Refresh -> load()
+            InsightsEvent.ScreenResumed -> {
+                val yesterday =
+                    DateStringUtils.minusDays(DateStringUtils.format(LocalDate.now()), 1)
+                if (yesterday != state.endDate) {
+                    load()
+                }
+            }
+            InsightsEvent.LogThesisRun -> logThesisRun()
             InsightsEvent.DismissError -> state = state.copy(errorMessage = null)
         }
     }
 
+    private fun load() {
+        val today = DateStringUtils.format(LocalDate.now())
+        val end = DateStringUtils.minusDays(today, 1)
+        val mode = state.strategyMode
+        val range = state.range
+
+        state = state.copy(
+            isLoading = true,
+            endDate = end,
+            targetDate = today,
+            logMessage = null,
+            errorMessage = null,
+        )
+        loadJob?.cancel()
+
+        loadJob = viewModelScope.launch {
+            try {
+                val outcome = withContext(Dispatchers.Default) {
+                    val habits = dailyDataRepository.getHabits()
+                    val start = resolveStartDate(end, range)
+                    if (start == null) {
+                        LoadOutcome.NoData(start = null)
+                    } else {
+                        val days = dailyDataRepository.buildDailyDataRange(start, end)
+                        val hasAnyActivity = days.any { day ->
+                            day.activeHabitIds.isNotEmpty() ||
+                                day.mood != null ||
+                                day.expenseCount > 0
+                        }
+                        if (!hasAnyActivity) {
+                            LoadOutcome.NoData(start)
+                        } else {
+                            val input = InsightsInput(mode, days, habits.map { it.id }, today)
+                            val result = pipeline.run(input)
+                            LoadOutcome.Success(input, habits, result)
+                        }
+                    }
+                }
+                when (outcome) {
+                    is LoadOutcome.NoData -> clearResults(startDate = outcome.start ?: end)
+                    is LoadOutcome.Success -> {
+                        lastInput = outcome.input
+                        val habitNames = outcome.habits.associate { it.id to it.name }
+                        val habitCreatedAt =
+                            outcome.habits.associate { it.id to it.createdAtDateString }
+                        state = state.copy(
+                            isLoading = false,
+                            hasData = true,
+                            startDate = outcome.input.startDate,
+                            predictions = mapPredictions(
+                                outcome.result.prediction,
+                                today,
+                                habitNames,
+                                habitCreatedAt,
+                            ),
+                            predictionStrategy = strategyCaption(outcome.result.prediction),
+                            predictionUsedFallback =
+                                outcome.result.prediction.fallbackHabitIds.isNotEmpty(),
+                            dayTypes = mapDayTypes(outcome.result.clusters),
+                            clusterStrategy = strategyCaption(outcome.result.clusters),
+                            clusterDetail = clusterDetailLine(outcome.result.clusters),
+                            relationships = mapRelationships(
+                                outcome.result.correlations,
+                                habitNames,
+                            ),
+                            correlationStrategy = strategyCaption(outcome.result.correlations),
+                        )
+                    }
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                clearResults(startDate = state.startDate)
+                state = state.copy(errorMessage = e.message ?: "Could not run insights")
+            }
+        }
+    }
+
+    private fun clearResults(startDate: String) {
+        lastInput = null
+        state = state.copy(
+            isLoading = false,
+            hasData = false,
+            startDate = startDate,
+            predictions = emptyList(),
+            dayTypes = emptyList(),
+            relationships = emptyList(),
+            predictionStrategy = "",
+            predictionUsedFallback = false,
+            clusterStrategy = "",
+            clusterDetail = null,
+            correlationStrategy = "",
+        )
+    }
+
+    private fun logThesisRun() {
+        if (state.isLogging || state.isLoading) return
+        val input = lastInput ?: return
+
+        state = state.copy(isLogging = true, logMessage = null)
+        viewModelScope.launch {
+            try {
+                val runIds = withContext(Dispatchers.Default) {
+                    pipeline.runAndLog(input, RUN_LABEL).runIds
+                }
+                state = state.copy(
+                    logMessage = "Logged ${runIds.size} runs: ${runIds.joinToString()}",
+                )
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                state = state.copy(errorMessage = e.message ?: "Could not log thesis run")
+            } finally {
+                state = state.copy(isLogging = false)
+            }
+        }
+    }
+
+    private suspend fun resolveStartDate(end: String, range: InsightsRange): String? {
+        val days = range.days
+        return if (days == null) {
+            dailyDataRepository.getEarliestDateString()?.takeIf { it <= end }
+        } else {
+            DateStringUtils.minusDays(end, days - 1L)
+        }
+    }
+
+    private fun mapPredictions(
+        insight: HabitPredictionInsight,
+        today: String,
+        habitNames: Map<Long, String>,
+        habitCreatedAt: Map<Long, String>,
+    ): List<PredictionItem> {
+        return insight.predictions
+            .filter { prediction ->
+                habitCreatedAt[prediction.habitId]?.let { it <= today } == true
+            }
+            .map { prediction ->
+                PredictionItem(
+                    habitName = habitNames[prediction.habitId] ?: "Habit #${prediction.habitId}",
+                    probabilityPercent = (prediction.probabilityComplete * 100f).roundToInt(),
+                    predictedComplete = prediction.predictedComplete,
+                )
+            }
+            .sortedBy { it.probabilityPercent }
+    }
+
+    /** Counts days per cluster label, largest first. */
+    private fun mapDayTypes(insight: DayClusterInsight): List<DayTypeItem> {
+        val total = insight.assignments.size
+        if (total == 0) return emptyList()
+        return insight.assignments
+            .groupingBy { it.label }
+            .eachCount()
+            .map { (label, count) ->
+                DayTypeItem(
+                    label = label,
+                    dayCount = count,
+                    sharePercent = (count * 100f / total).roundToInt(),
+                )
+            }
+            .sortedByDescending { it.dayCount }
+    }
+
+    private fun mapRelationships(
+        insight: CorrelationInsight,
+        habitNames: Map<Long, String>,
+    ): List<RelationshipItem> {
+        return if (insight.associationRules.isNotEmpty()) {
+            insight.associationRules.take(5).map { rule ->
+                val ifText = rule.antecedent.joinToString(" and ") { itemLabel(it, habitNames) }
+                val thenText = rule.consequent.joinToString(" and ") { itemLabel(it, habitNames) }
+                val confidence = (rule.confidence * 100f).roundToInt()
+                RelationshipItem(
+                    title = "$ifText → $thenText",
+                    detail = "Happened on $confidence% of those days, " +
+                        "%.1f× more often than usual.".format(rule.lift),
+                )
+            }
+        } else {
+            insight.pairwiseCorrelations
+                .sortedByDescending { abs(it.coefficient) }
+                .take(5)
+                .map { pair ->
+                    val a = variableLabel(pair.variableA, habitNames)
+                    val b = variableLabel(pair.variableB, habitNames)
+                    RelationshipItem(
+                        title = "$a & $b",
+                        detail = correlationSentence(pair),
+                    )
+                }
+        }
+    }
+
+    private fun correlationSentence(pair: CorrelationPair): String {
+        if (pair.strengthLabel == "Negligible") return "No clear link between these."
+        val direction = if (pair.coefficient > 0) {
+            "They tend to go up and down together."
+        } else {
+            "When one goes up, the other tends to go down."
+        }
+        val reliability = if ((pair.pValue ?: 1.0) >= 0.05) " It may be chance." else ""
+        return "${pair.strengthLabel} link. $direction$reliability"
+    }
+
+    private fun strategyCaption(insight: HabitPredictionInsight): String =
+        "${insight.strategyName} ${insight.strategyVersion}"
+
+    private fun strategyCaption(insight: DayClusterInsight): String =
+        "${insight.strategyName} ${insight.strategyVersion}"
+
+    private fun strategyCaption(insight: CorrelationInsight): String =
+        "${insight.strategyName} ${insight.strategyVersion}"
+
+    private fun clusterDetailLine(insight: DayClusterInsight): String? {
+        val iterations = insight.iterations ?: return null
+        val converged = insight.converged ?: return null
+        return "k = ${insight.clusterCount}, iterations = $iterations, converged = $converged"
+    }
+
+    private sealed class LoadOutcome {
+        data class NoData(val start: String?) : LoadOutcome()
+        data class Success(
+            val input: InsightsInput,
+            val habits: List<HabitEntity>,
+            val result: InsightsResult,
+        ) : LoadOutcome()
+    }
+
     companion object {
+        private const val RUN_LABEL = "insights-manual"
+
         val Factory: ViewModelProvider.Factory = viewModelFactory {
             initializer {
                 val app =
