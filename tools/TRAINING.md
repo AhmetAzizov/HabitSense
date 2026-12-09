@@ -40,10 +40,10 @@ Defaults write:
 
 Rebuild/install the app so `TfliteHabitPredictor` loads the new asset and threshold.
 
-## Stub-only generator (no CSV)
+## Fairness check: MovingAverage with a tuned threshold (evaluation only)
 
 ```bash
-python3 tools/generate_habit_predictor_tflite.py
+python3 tools/evaluate_moving_average_threshold.py --csv ~/Downloads/habit_prediction_train.csv
 ```
 
-Writes v2 stub model + metadata (`stub: true`). Not for thesis evaluation.
+Uses the same date split and `choose_threshold` as training, on MovingAverage's probabilities, and writes `tools/reports/moving_average_threshold_report.json`. It does not need TensorFlow and never touches the model, its metadata, or the training report. Its MovingAverage-at-0.5 rows must equal the training report's; if they differ, the split or CSV changed. Results and interpretation: `docs/PIPELINE_OVERVIEW.md` (threshold ablation).

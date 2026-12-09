@@ -139,6 +139,8 @@ internal class SyntheticBehaviorEngine(
                     baseLogit = baseLogit + jitter,
                     moodSensitivity = moodSensitivity,
                     weekdayLogitOffsets = weekdayOffsetsForHabit(habit.name, random)
+                        .map { it * config.weekdayEffectScale }
+                        .toFloatArray()
                 )
             }
         }

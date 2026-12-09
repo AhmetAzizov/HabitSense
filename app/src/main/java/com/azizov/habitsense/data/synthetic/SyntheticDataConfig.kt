@@ -23,6 +23,11 @@ data class SyntheticDataConfig(
     val moodLinkedCompletionStrength: Float = 0.45f,
     val streakBonusPerDay: Float = 0.32f,
     val maxStreakBonusDays: Int = 5,
+    /**
+     * Multiplies each habit's weekday logit offsets (ENRICHED); 0 removes the weekday effect.
+     * Random draws are unchanged, so the default 1 reproduces existing seeds exactly.
+     */
+    val weekdayEffectScale: Float = 1f,
     /** Higher spend on low-mood days (ENRICHED expenses). */
     val expenseLowMoodBoost: Float = 1.35f,
     /** Days between each default habit's [HabitEntity.createdAtDateString]; 0 = all on [startDate]. */

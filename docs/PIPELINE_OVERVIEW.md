@@ -1,5 +1,12 @@
 # HabitSense — how data and AI fit together
 
+> **How to use this doc.** This is a working engineering note, kept in sync with the code, not a citable source.
+> - **Numbers:** every result table was checked against its source file on 2026-12-09: the device tables against the CSVs in `docs/results/` with `tools/verify_results.py`, and the threshold tables against the JSON reports in `tools/reports/`. In the thesis, cite the source file, not this doc. If a number here disagrees with its file, the file wins.
+> - **Inferences:** sentences marked "likely", "apparently" or "an inference" are hypotheses. Keep them labelled as hypotheses in the thesis.
+> - **Statistical background:** claims such as Brier being minimized by the base rate for i.i.d. outcomes, the Fisher z correction, or AUC being threshold-free are standard results stated without sources. Cite literature for them, not this doc.
+> - **Design rationale:** sections like "Why the app keeps MovingAverage at 0.5" record the author's decisions. They are arguments to defend, not findings.
+> - **Code behaviour:** descriptions of the code can lag behind it. Check the code when a claim depends on it.
+
 Use this as a map before building UI. The UI will **only read/write Room** and call the same repositories/strategies tested in `StrategyPipelineInstrumentedTest`.
 
 ## Layers (bottom → top)
@@ -120,6 +127,8 @@ Feature vectors come from **method-specific builders** (`HabitPredictionFeatureB
 | Export metadata | `habit_prediction_train_metadata.json` (feature names, timelines, `minHistoryDays`) |
 | TFLite weights | `app/src/main/assets/habit_predictor.tflite` |
 | Model metadata | `app/src/main/assets/habit_predictor_metadata.json` (schema check, validation-chosen `decisionThreshold`) |
+| Training report | `tools/reports/habit_predictor_training_report.json` (written by `train_habit_predictor.py`, which also overwrites the two asset files above; rerunning it can change the weights and invalidate the device tables) |
+| Tuned MovingAverage report | `tools/reports/moving_average_threshold_report.json` (written by `tools/evaluate_moving_average_threshold.py`; evaluation only, never trains or touches the assets) |
 | K-Means / Apriori / moving average | Run on device when user opens Insights (no extra training file) |
 
 ## Evaluation (habit prediction quality)
@@ -142,7 +151,7 @@ export JAVA_HOME="/Applications/Android Studio.app/Contents/jbr/Contents/Home"
 adb logcat -d -s HabitSenseEval
 ```
 
-`PredictionEvaluationInstrumentedTest` seeds Room with ENRICHED data (seeds 101–110), evaluates HistoricalRate / MovingAverage / TFLite from `2026-01-08`, and logs per-seed rows plus a summary.
+`PredictionEvaluationInstrumentedTest` (`multiSeedPredictionTable_logsReferenceAndGatesTflite`) loops over the planted-effect scenarios in `data/synthetic/PredictionAblationScenarios.kt` (`full`, `no-weekday`, `no-streak`, `no-mood-completion`, `independent`). For each one it seeds Room with synthetic data (seeds 101–110), evaluates HistoricalRate / MovingAverage / TFLite from `2026-01-08`, and logs per-seed rows plus a summary. A closing `ablation` block compares the scenarios (see [Planted-effect ablations](#planted-effect-ablations-base-rate-matched-2026-12-09)). `full` is the default ENRICHED config, the same data as the main results. `assertTfliteQualityGates` checks `full` only; no predictor can beat chance on `independent`. `assertBaseRatesMatched` fails if any scenario's mean base rate on seeds 101–110 is more than 0.02 from `full`'s, so stale calibration constants cannot produce a silently mismatched table.
 
 ### Ablation: decision threshold and schema v2 retrain (commit `3721eccb`)
 
@@ -168,7 +177,7 @@ adb logcat -d -s HabitSenseEval
 
 Same runs, other metrics: base rate 0.823; raw accuracy HistoricalRate 0.822, MovingAverage 0.794, TFLite 0.677; predicted-complete share 0.996 / 0.920 / 0.637. Baselines are identical before and after (same data, same code), which confirms that the comparison is fair.
 
-**Threshold-only effect** (`tools/reports/habit_predictor_training_report.json`, same v2 model, seeds 1–20 held-out dates):
+**Threshold-only effect** (`tools/reports/habit_predictor_training_report.json`, same v2 model, seeds 1–20 held-out dates; the tuned MovingAverage rows come from `tools/reports/moving_average_threshold_report.json`, see below):
 
 | v2 model | Split | Balanced acc. | Accuracy | AUC | Brier | Predicted-complete share |
 |---|---|---|---|---|---|---|
@@ -176,13 +185,91 @@ Same runs, other metrics: base rate 0.823; raw accuracy HistoricalRate 0.822, Mo
 | threshold 0.79 | validation | 0.6595 | 0.6835 | 0.6909 | 0.1374 | 0.639 |
 | threshold 0.5 | test | 0.5038 | 0.8165 | 0.6694 | 0.1409 | 0.995 |
 | threshold 0.79 | test | 0.6404 | 0.6707 | 0.6694 | 0.1409 | 0.637 |
+| MovingAverage at 0.5 | validation | 0.5451 | 0.7905 | 0.6501 | 0.1574 | 0.914 |
 | MovingAverage at 0.5 | test | 0.5455 | 0.7917 | 0.6487 | 0.1573 | 0.916 |
+| MovingAverage at tuned 0.86 | validation | 0.6161 | 0.5104 | 0.6501 | 0.1574 | 0.408 |
+| MovingAverage at tuned 0.86 | test | 0.6148 | 0.5056 | 0.6487 | 0.1573 | 0.401 |
 
 **Interpretation.**
-- AUC and Brier depend only on the probabilities, not on the cut, so the threshold cannot change them. Their gain (AUC 0.6530 → 0.6793, Brier 0.1405 → 0.1371) comes from the retrain and the weekday feature.
+- AUC and Brier depend only on the probabilities, not on the cut, so the threshold cannot change them. Their gain (AUC 0.6530 → 0.6793, Brier 0.1405 → 0.1371) comes from the retrain (schema v2, seeds 1–20). The [planted-effect ablations](#planted-effect-ablations-base-rate-matched-2026-12-09) show that the weekday signal accounts for only about 0.01 of TFLite's AUC, so the target-weekday one-hot is not the main source of the gain.
 - Balanced accuracy depends only on the cut. About 82% of labels are "complete", so a probability-calibrated model (one trained with log loss) gives almost every sample p > 0.5. At 0.5 it predicts "complete" for 99.5% of samples, so specificity is ≈ 0 and balanced accuracy is ≈ 0.5, even though the model ranks samples better than MovingAverage. Moving the cut to 0.79, near the base rate, makes the model say "miss" for the lowest-ranked 36% of samples. That turns its ranking ability into true negatives: balanced accuracy rises from 0.504 to 0.640 on the test dates with the same weights.
 - Raw accuracy drops (0.82 → 0.68) because the model now gives up majority-class hits to catch misses. That is the intended trade-off for an imbalanced target; raw accuracy rewards the trivial "always complete" rule (HistoricalRate 0.822).
 - No leakage: the threshold was chosen on seeds 1–20 validation dates; seeds 101–110 are separate timelines used only for evaluation.
+- **Fair-baseline check: MovingAverage with its own tuned threshold.** `tools/evaluate_moving_average_threshold.py` (evaluation only; it never trains or writes the model, its metadata, or the training report) uses the same split as the training script and the same `choose_threshold` on the validation dates. The split is identical: its MovingAverage at 0.5 rows reproduce the training report exactly. The tuned cut is 0.86, so MovingAverage predicts "complete" only when the habit was done on every active day of the last 7 (6/7 ≈ 0.857 falls below it). On the test dates its balanced accuracy rises from 0.5455 to 0.6148, still below TFLite at 0.79 (0.6404). Tuning the threshold closes most of the balanced-accuracy gap (0.095 → 0.026), but not all of it. At similar balanced accuracy TFLite keeps far more raw accuracy (0.671 vs 0.506), because MovingAverage, with only 8 possible values, says "miss" for 60% of samples to reach that balance. AUC and Brier do not depend on the threshold and are unchanged (TFLite 0.6694 / 0.1409 vs MovingAverage 0.6487 / 0.1573), so they remain the primary comparison. The on-device tables (seeds 101–110) keep MovingAverage at 0.5 as deployed.
+  Rerun: `python3 tools/evaluate_moving_average_threshold.py --csv ~/Downloads/habit_prediction_train.csv`
+- **Why the tuned cut is 0.86 and not 0.79.** Each predictor gets its own threshold from the same procedure (`choose_threshold` on validation dates), because a threshold only has meaning on that predictor's own output scale. TFLite outputs continuous probabilities. MovingAverage can only output the share of active days done in the last 7 (… 5/7 ≈ 0.71, 6/7 ≈ 0.857, 7/7 = 1), so every cut between two of those values gives the same predictions. Any cut in 0.72–0.857 (0.79 included) means "complete if done on at least 6 of 7 days", and any cut above 0.857 means "complete only if done on every active day". Validation preferred the second rule, and 0.86 is the first grid value that gives it. Applying 0.79 to MovingAverage would borrow TFLite's tuning, not tune MovingAverage.
+- **Why the app keeps MovingAverage at 0.5 despite the better tuned score.**
+  1. *It is the baseline.* Its role is the naive reference: "done on most recent days, so likely tomorrow". Choosing a decision threshold on validation data is part of the complex pipeline, which trains a probabilistic model on imbalanced data. At 0.5 a calibrated model trained on an ~82% base rate says "complete" for almost every sample (balanced accuracy 0.504), so TFLite needs a tuned cut. MovingAverage has no training step, and 0.5 is its natural majority rule.
+  2. *0.86 is fitted to the synthetic base rate.* It pays off when ~82% of habit-days are completions. A real user with a lower completion rate rarely has a perfect week, so at 0.86 MovingAverage would predict "Unlikely" on nearly every day. 0.5 means the same thing for any user. TFLite's 0.79 has the same dependence on the base rate (see the real-data caveat in the INDEPENDENT control below); on real data both cuts would need per-user tuning.
+  3. *It trades accuracy for balance.* At 0.86 a user who did a habit 6 of the last 7 days is told "Unlikely", and raw accuracy falls to 0.51. A higher balanced accuracy alone does not make it the better rule for the app.
+  4. *Changing it would change every device table.* Before/After and all five ablation scenarios use MovingAverage at 0.5, so switching would need a new device run and would tie the baseline to synthetic data, for a gain on one metric.
+- **How to report it.** Primary comparison: AUC and Brier (threshold-free). Balanced accuracy is shown "as deployed" (MovingAverage 0.5, TFLite 0.79), with the tuned-MovingAverage row as a fairness check: TFLite still leads (0.640 vs 0.615 on test dates), by much less than at 0.5.
+
+### Control: INDEPENDENT generator profile, unmatched base rate (2026-12-08)
+
+This is the earlier, single-profile control, run by editing the test by hand before the scenario loop existed. Its base rate was not matched (0.651 vs 0.823). The base-rate-matched `independent` scenario in [Planted-effect ablations](#planted-effect-ablations-base-rate-matched-2026-12-09) supersedes it as the control. This run is kept because it shows how the fixed 0.79 threshold miscalibrates when the base rate shifts.
+
+**Why.** TFLite is trained on seeds 1–20 of the same ENRICHED generator it is evaluated on (seeds 101–110), so its lead over the baselines could reflect the generator rather than learnable behaviour. This control re-runs the same evaluation with `SyntheticDataProfile.INDEPENDENT` (legacy i.i.d. completion: no mood persistence, mood-linked completion, streak bonus, or weekday offsets). Everything else is unchanged: seeds 101–110, the 2026 calendar, eval from `2026-01-08`, the same v2 model (trained on ENRICHED) and threshold 0.79, and MovingAverage at 0.5. If TFLite's lead comes from learned structure, it should disappear here.
+
+**Result** (`experiment_runs_independent_20261208_220942.csv`), mean ± SD over seeds 101–110, 1369 habit-day samples per seed, no fallback days:
+
+| Seeds 101–110 | Balanced acc. | AUC | Brier |
+|---|---|---|---|
+| HistoricalRate | 0.5007 ± 0.0029 | 0.4843 ± 0.0112 | 0.2312 ± 0.0032 |
+| MovingAverage | 0.4993 ± 0.0077 | 0.4974 ± 0.0092 | 0.2603 ± 0.0051 |
+| TFLite | 0.4953 ± 0.0131 | 0.4940 ± 0.0113 | 0.2482 ± 0.0043 |
+| TFLite better than MovingAverage (seeds) | 4 of 10 | 4 of 10 | 10 of 10 |
+
+Same runs, other metrics: base rate 0.651; raw accuracy HistoricalRate 0.648, MovingAverage 0.592, TFLite 0.457; predicted-complete share 0.988 / 0.805 / 0.371.
+
+**ENRICHED vs INDEPENDENT** (means, seeds 101–110):
+
+| Predictor | AUC ENRICHED | AUC INDEPENDENT | Balanced acc. ENRICHED | Balanced acc. INDEPENDENT |
+|---|---|---|---|---|
+| HistoricalRate | 0.5418 | 0.4843 | 0.5024 | 0.5007 |
+| MovingAverage | 0.6488 | 0.4974 | 0.5359 | 0.4993 |
+| TFLite | 0.6793 | 0.4940 | 0.6496 | 0.4953 |
+
+**Interpretation.**
+- All three predictors drop to chance (AUC and balanced accuracy ≈ 0.50), and TFLite beats MovingAverage on 4 of 10 seeds, which is no better than a coin flip. With independent completions there is nothing to predict, and no method finds a signal that is not there. TFLite's ENRICHED advantage therefore comes from structure in the data, not from an artefact of the pipeline or the evaluator. The [planted-effect ablations](#planted-effect-ablations-base-rate-matched-2026-12-09) below show that this structure is mostly the streak effect, not the mood link or weekday offsets.
+- Brier follows theory for i.i.d. outcomes: the best forecast is the long-run rate, so HistoricalRate wins (0.2312) and the noisy 7-day MovingAverage is worst (0.2603). TFLite sits between them and beats MovingAverage on all 10 seeds, apparently because its output is smoother than a 7-day average; this is not evidence of a learned signal.
+- **Caveat: two things change at once.** INDEPENDENT also lowers the base rate (0.651 vs 0.823). The 0.79 threshold was tuned for an ~82% base rate, so TFLite predicts "complete" for only 37% of samples and its raw accuracy falls to 0.457. AUC does not depend on the base rate, so the AUC drop (0.6793 → 0.4940) is the clean evidence that the advantage needs structure. Balanced accuracy at the fixed threshold mixes in the base-rate shift.
+- Consequence for real-user data: if a user's completion rate differs from ~82%, TFLite's yes/no verdicts at 0.79 will be biased. Report AUC and Brier as the primary real-data metrics and treat balanced accuracy at the fixed threshold as secondary.
+- Latency rows from this run (TFLite median ≈ 0.16 ms vs ≈ 0.31 ms on ENRICHED) differ by device noise; take latency figures from one profile only.
+
+### Planted-effect ablations, base-rate matched (2026-12-09)
+
+**Why.** The INDEPENDENT control shows that TFLite's lead needs structure in the data. It does not show *which* structure, and it also moved the base rate. Each scenario here switches off one planted effect of the ENRICHED generator (or all of them) and keeps the base rate of `full`, so AUC, Brier, and the threshold metrics are comparable across scenarios. Every scenario evaluates the deployed v2 model at threshold 0.79 (the model trained on `full` data), MovingAverage at 0.5, and HistoricalRate. The v1 model appears only in the threshold ablation above.
+
+| Scenario | Switched off | Config |
+|---|---|---|
+| `full` | nothing (default ENRICHED) | defaults (`habitCompletionProbability` 0.65) |
+| `no-weekday` | weekday offsets | `weekdayEffectScale = 0`, p 0.65 |
+| `no-streak` | streak bonus | `streakBonusPerDay = 0`, p 0.8132 |
+| `no-mood-completion` | mood-linked completion | `moodLinkedCompletionStrength = 0`, p 0.6446 |
+| `independent` | everything (i.i.d., `SyntheticDataProfile.INDEPENDENT`) | p 0.8170 |
+
+**Base-rate matching.** `habitCompletionProbability` per scenario was found by bisection so that the mean base rate (completed / active habit-days from `2026-01-08`) on **seeds 1–20** equals `full`'s 0.8170. Those are the training seeds, never the evaluation seeds 101–110. `PredictionBaseRateCalibrationTest` (JVM) checks every constant to ±0.005 and prints a recalibrated value if a generator change breaks it. `no-weekday` needs no change (the offsets roughly cancel out). Removing the mood link *raises* the rate above `full`'s at the default p because the sigmoid is concave above 0.5, so its p goes down. `weekdayEffectScale` (default 1) only scales offsets after they are drawn, so `full` reproduces the earlier ENRICHED data exactly.
+
+**Results** (`experiment_runs_scenarios_20261209_210106.csv`, Logcat lines `ablation scenario=…`), means over seeds 101–110, eval from `2026-01-08`, no fallback days. `full` reproduces the "After" table exactly.
+
+| Scenario | Base rate | AUC HR / MA / TFLite | Brier HR / MA / TFLite | Balanced acc. HR / MA / TFLite | ΔAUC TFLite−MA | TFLite > MA seeds (balAcc / AUC / Brier) |
+|---|---|---|---|---|---|---|
+| `full` | 0.823 | 0.5418 / 0.6488 / 0.6793 | 0.1471 / 0.1541 / 0.1371 | 0.5024 / 0.5359 / 0.6496 | +0.0304 | 10 / 10 / 10 |
+| `no-weekday` | 0.816 | 0.5312 / 0.6434 / 0.6694 | 0.1516 / 0.1595 / 0.1419 | 0.5028 / 0.5356 / 0.6459 | +0.0260 | 10 / 10 / 10 |
+| `no-mood-completion` | 0.819 | 0.5440 / 0.6451 / 0.6725 | 0.1493 / 0.1571 / 0.1399 | 0.5026 / 0.5345 / 0.6456 | +0.0274 | 10 / 10 / 10 |
+| `no-streak` | 0.817 | 0.4999 / 0.5090 / 0.5182 | 0.1516 / 0.1704 / 0.1592 | 0.5002 / 0.5020 / 0.5090 | +0.0093 | 7 / 7 / 10 |
+| `independent` | 0.822 | 0.4775 / 0.4949 / 0.4904 | 0.1491 / 0.1679 / 0.1590 | 0.5003 / 0.5001 / 0.4973 | −0.0045 | 4 / 5 / 10 |
+
+Same runs, TFLite predicted-complete share: 0.637 / 0.629 / 0.629 / 0.584 / 0.595 (table order); raw accuracy 0.677 / 0.671 / 0.670 / 0.560 / 0.560.
+
+**Interpretation.**
+- **The streak effect carries almost all the predictable signal.** Without it, every predictor is close to chance (AUC 0.50–0.52), even though weekday offsets and the mood link are still present. Removing weekday offsets or the mood link costs TFLite only about 0.01 AUC each.
+- **TFLite's lead over MovingAverage comes from the streak, not from the weekday one-hot.** The lead barely changes without weekdays (+0.030 → +0.026) or without the mood link (+0.027), and it shrinks to +0.009 (7 of 10 seeds) without the streak. A likely reason: the streak bonus depends on the *order* of recent days (the length of the current run), which TFLite sees in its 7-day sequence and a 7-day average discards. This is an inference from the ablation pattern, not a direct test.
+- **`independent` confirms the earlier control with the base rate held fixed.** AUC and balanced accuracy are at chance for all three predictors, and TFLite beats MovingAverage on 4–5 of 10 seeds. With the base rate matched, TFLite's predicted-complete share is 0.595 instead of 0.371 in the unmatched run, so the earlier extreme verdict bias came from the base-rate shift.
+- **Brier is not evidence of learned signal.** TFLite beats MovingAverage on Brier on 10 of 10 seeds in every scenario, including `independent`, because its output is smoother than a 7-day average. HistoricalRate has the best Brier whenever the streak is gone (`no-streak`, `independent`), as theory predicts for outcomes with no usable history signal.
+- **Threshold metrics stay comparable.** Base rates stay within 0.816–0.823 on the evaluation seeds, so balanced accuracy at the fixed 0.79 cut can be compared across scenarios. In `no-streak` and `independent`, TFLite's raw accuracy falls to 0.560 because the model still says "miss" for about 40% of samples when there is nothing to rank.
+- Caveat: TFLite was trained on `full` data only. The ablations ask how much of the *deployed* model's lead depends on each effect; they do not say what a model retrained on each scenario could learn.
 
 Export + train + eval on device:
 
@@ -202,16 +289,18 @@ The same test also writes **experiment_runs** rows:
 
 | `runLabel` | Meaning |
 |------------|--------|
-| `latency-seed-*` | 20 timed single-day predictions per predictor (nanoseconds + heap deltas; compare latency across predictors) |
-| `eval-seed-*` | One full walk-forward eval per predictor with `qualityMetricsJson` from `toQualityMetrics()` |
+| `latency-seed-*` | 20 timed single-day predictions per predictor (nanoseconds + heap deltas; compare latency across predictors). `full` scenario only |
+| `eval-<scenario>-seed-*` | One full walk-forward eval per predictor and scenario with `qualityMetricsJson` from `toQualityMetrics()`; `parametersJson` holds `scenario`, `profile`, `habitCompletionProbability`. Runs before 2026-12-09 used `eval-seed-*` (ENRICHED, or INDEPENDENT for the unmatched control) |
 
 Room **resets destructively** when the DB schema version bumps (currently v2). Re-run the instrumented tests to re-seed and regenerate rows; each test seeds its own synthetic data.
 
-Each run copies a timestamped CSV to the phone at `Downloads/HabitSense/experiment_runs_<yyyyMMdd_HHmmss>.csv`. The debug app stays installed after `connectedDebugAndroidTest`, so both that copy and the app-private one remain. Pull the private copy only if you need that exact path:
+Each run copies one timestamped CSV with all scenarios to the phone at `Downloads/HabitSense/experiment_runs_scenarios_<yyyyMMdd_HHmmss>.csv`. Older files are `experiment_runs_<yyyyMMdd_HHmmss>.csv` (ENRICHED, before 2026-12-08) and `experiment_runs_<enriched|independent>_<yyyyMMdd_HHmmss>.csv` (2026-12-08). The debug app stays installed after `connectedDebugAndroidTest`, so both that copy and the app-private one remain. Pull the private copy only if you need that exact path:
 
 ```bash
-adb pull /sdcard/Android/data/com.azizov.habitsense/files/experiment_exports/experiment_runs.csv ~/Downloads/
+adb pull /sdcard/Android/data/com.azizov.habitsense/files/experiment_exports/experiment_runs_scenarios.csv ~/Downloads/
 ```
+
+**Archived result CSVs.** Every CSV named in this doc is copied from the phone into `docs/results/` (the four `experiment_runs_*` files above and `cluster_correlation_runs_20261128_191535.csv`). `python3 tools/verify_results.py` recomputes every table in this doc from that folder (means ± sample SD, seed wins, base rates, predicted-complete shares, latency medians, detection counts, silhouettes). All numbers in this doc were checked against it on 2026-12-09. After a new device run, copy its CSV into `docs/results/`, add the file name to the list at the bottom of the script, and compare before updating a table.
 
 `StrategyExecutor` records **runtime and memory** per run; the harness records **prediction quality**. They complement each other.
 
@@ -227,6 +316,8 @@ adb pull /sdcard/Android/data/com.azizov.habitsense/files/experiment_exports/exp
 | `LOW_MOOD_SPEND` | Lower mood raises daily spending | `no-low-mood-spend` (`expenseLowMoodBoost = 0`) |
 
 Weekday offset and streak bonuses exist in the generator but are **not scored**: neither Spearman nor Apriori exposes weekday or previous-day variables.
+
+These scenarios are defined inside this test and are **not base-rate matched**: `no-mood-completion` here only sets `moodLinkedCompletionStrength = 0` and keeps `habitCompletionProbability` at 0.65. The prediction scenario with the same name (`PredictionAblationScenarios.NO_MOOD_COMPLETION`) also sets p to 0.6446, so the two produce different data.
 
 **Detection rules**
 
@@ -246,7 +337,7 @@ export JAVA_HOME="/Applications/Android Studio.app/Contents/jbr/Contents/Home"
 adb logcat -d -s HabitSenseEval4
 ```
 
-Export: timestamped `Downloads/HabitSense/cluster_correlation_runs_<yyyyMMdd_HHmmss>.csv` (plus app-private `experiment_exports/cluster_correlation_runs.csv`).
+Export: timestamped `Downloads/HabitSense/cluster_correlation_runs_<yyyyMMdd_HHmmss>.csv` (plus app-private `experiment_exports/cluster_correlation_runs.csv`). The run behind the table below is archived as `docs/results/cluster_correlation_runs_20261128_191535.csv` and checked by `tools/verify_results.py`.
 
 **Measured summary (2026-11-28, device run)**
 
@@ -259,9 +350,12 @@ Export: timestamped `Downloads/HabitSense/cluster_correlation_runs_<yyyyMMdd_HHm
 
 ## JVM unit tests (`app/src/test`)
 
+Selected tests below; `app/src/test` holds more (feature builders, metrics, evaluators, exporters, strategies). Python metric helpers are tested in `tools/tests` (`cd tools && python3 -m unittest discover -s tests`).
+
 | Test | Covers |
 |------|--------|
 | `DayTypeSummarizerTest` | Raw per-cluster means (mood over logged days, completion over active-habit days, spend over all days), `DayTrait` at ≥ 0.5 population SD from the window mean, no trait when SD is 0 or the mean is missing, profiles sorted by day count |
+| `PredictionBaseRateCalibrationTest` | Each `PredictionAblationScenarios` constant gives `full`'s base rate on seeds 1–20 (±0.005; failure prints the recalibrated p); `weekdayEffectScale = 0` zeroes only the weekday offsets and leaves every other random draw (base-logit jitter, mood sensitivity, later habits) unchanged |
 | `InsightsLabelsTest` | Fixed heuristic names, trait-based K-Means names, duplicate handling (next trait, then a number), `dayTypeDescription` wording, `calendarWeeks` Monday padding and empty input |
 
 Run with `./gradlew :app:testDebugUnitTest`.

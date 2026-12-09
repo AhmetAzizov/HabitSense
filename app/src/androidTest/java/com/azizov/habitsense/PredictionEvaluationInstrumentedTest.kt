@@ -11,7 +11,7 @@ import com.azizov.habitsense.data.platform.AndroidMemorySampler
 import com.azizov.habitsense.data.repository.DailyDataRepository
 import com.azizov.habitsense.data.synthetic.SyntheticDataConfig
 import com.azizov.habitsense.data.synthetic.SyntheticDataGenerator
-import com.azizov.habitsense.data.synthetic.SyntheticDataProfile
+import com.azizov.habitsense.data.synthetic.PredictionAblationScenarios
 import com.azizov.habitsense.domain.ai.HabitPredictor
 import com.azizov.habitsense.domain.ai.StrategyMode
 import com.azizov.habitsense.domain.ai.experiment.ExperimentContext
@@ -91,42 +91,65 @@ class PredictionEvaluationInstrumentedTest {
         )
 
         val evaluator = HabitPredictionEvaluator()
-        val perSeedResults = mutableMapOf<Long, List<PredictorEvaluation>>()
+        // scenario name -> seed -> results, in PredictionAblationScenarios.all order
+        val resultsByScenario = linkedMapOf<String, Map<Long, List<PredictorEvaluation>>>()
 
         try {
-            seeds.forEach { seed ->
-                syntheticDataGenerator.generate(
-                    SyntheticDataConfig(
-                        seed = seed,
-                        startDate = startDate,
-                        endDate = endDate,
-                        profile = SyntheticDataProfile.ENRICHED,
-                        clearExistingData = true
+            PredictionAblationScenarios.all.forEach { scenario ->
+                val perSeedResults = linkedMapOf<Long, List<PredictorEvaluation>>()
+                seeds.forEach { seed ->
+                    val config = scenario.configure(
+                        SyntheticDataConfig(
+                            seed = seed,
+                            startDate = startDate,
+                            endDate = endDate,
+                            clearExistingData = true
+                        )
                     )
-                )
-                val habitIds = dailyDataRepository.getHabitIds()
-                val dailyRange = dailyDataRepository.buildDailyDataRange(startDate, endDate)
-                val results = evaluator.evaluate(
-                    predictors = listOf(historicalPredictor, movingAverage, tflite),
-                    dailyDataAscending = dailyRange,
-                    habitIds = habitIds,
-                    evaluationStartDate = evaluationStart
-                )
-                perSeedResults[seed] = results
-                logPerSeedRow(seed, results)
-                assertStructural(results)
+                    syntheticDataGenerator.generate(config)
+                    val habitIds = dailyDataRepository.getHabitIds()
+                    val dailyRange = dailyDataRepository.buildDailyDataRange(startDate, endDate)
+                    val results = evaluator.evaluate(
+                        predictors = listOf(historicalPredictor, movingAverage, tflite),
+                        dailyDataAscending = dailyRange,
+                        habitIds = habitIds,
+                        evaluationStartDate = evaluationStart
+                    )
+                    perSeedResults[seed] = results
+                    logPerSeedRow(scenario.name, seed, results)
+                    assertStructural(results)
 
-                val history = dailyRange.dropLast(1)
-                val targetDate = dailyRange.last().dateString
-                predictorSpecs(
-                    historicalPredictor,
-                    movingAverage,
-                    tflite
-                ).forEach { spec ->
-                    repeat(5) {
-                        spec.predictor.predict(history, targetDate, habitIds)
-                    }
-                    repeat(20) {
+                    val history = dailyRange.dropLast(1)
+                    val targetDate = dailyRange.last().dateString
+                    predictorSpecs(
+                        historicalPredictor,
+                        movingAverage,
+                        tflite
+                    ).forEach { spec ->
+                        // Latency does not depend on the data scenario, so it is measured on `full` only.
+                        if (scenario == PredictionAblationScenarios.FULL) {
+                            repeat(5) {
+                                spec.predictor.predict(history, targetDate, habitIds)
+                            }
+                            repeat(20) {
+                                strategyExecutor.executeAndLog(
+                                    ExperimentContext(
+                                        task = StrategyTask.HABIT_PREDICTION,
+                                        strategyName = spec.predictor.strategyName,
+                                        strategyVersion = spec.predictor.strategyVersion,
+                                        mode = spec.mode,
+                                        featureSchemaVersion = spec.featureSchemaVersion,
+                                        inputStartDate = startDate,
+                                        inputEndDate = history.last().dateString,
+                                        inputDayCount = history.size,
+                                        habitCount = habitIds.size,
+                                        runLabel = "latency-seed-$seed"
+                                    )
+                                ) {
+                                    spec.predictor.predict(history, targetDate, habitIds)
+                                }
+                            }
+                        }
                         strategyExecutor.executeAndLog(
                             ExperimentContext(
                                 task = StrategyTask.HABIT_PREDICTION,
@@ -135,51 +158,62 @@ class PredictionEvaluationInstrumentedTest {
                                 mode = spec.mode,
                                 featureSchemaVersion = spec.featureSchemaVersion,
                                 inputStartDate = startDate,
-                                inputEndDate = history.last().dateString,
-                                inputDayCount = history.size,
+                                inputEndDate = endDate,
+                                inputDayCount = dailyRange.size,
                                 habitCount = habitIds.size,
-                                runLabel = "latency-seed-$seed"
-                            )
+                                parameters = mapOf(
+                                    "scenario" to scenario.name,
+                                    "profile" to config.profile.name,
+                                    "habitCompletionProbability" to config.habitCompletionProbability
+                                ),
+                                runLabel = "eval-${scenario.name}-seed-$seed"
+                            ),
+                            qualityOf = { it.metrics.toQualityMetrics() }
                         ) {
-                            spec.predictor.predict(history, targetDate, habitIds)
+                            evaluator.evaluate(
+                                predictors = listOf(spec.predictor),
+                                dailyDataAscending = dailyRange,
+                                habitIds = habitIds,
+                                evaluationStartDate = evaluationStart
+                            ).single()
                         }
                     }
-                    strategyExecutor.executeAndLog(
-                        ExperimentContext(
-                            task = StrategyTask.HABIT_PREDICTION,
-                            strategyName = spec.predictor.strategyName,
-                            strategyVersion = spec.predictor.strategyVersion,
-                            mode = spec.mode,
-                            featureSchemaVersion = spec.featureSchemaVersion,
-                            inputStartDate = startDate,
-                            inputEndDate = endDate,
-                            inputDayCount = dailyRange.size,
-                            habitCount = habitIds.size,
-                            runLabel = "eval-seed-$seed"
-                        ),
-                        qualityOf = { it.metrics.toQualityMetrics() }
-                    ) {
-                        evaluator.evaluate(
-                            predictors = listOf(spec.predictor),
-                            dailyDataAscending = dailyRange,
-                            habitIds = habitIds,
-                            evaluationStartDate = evaluationStart
-                        ).single()
-                    }
                 }
+                resultsByScenario[scenario.name] = perSeedResults
+                logSummaryTable(scenario.name, perSeedResults)
             }
 
-            logSummaryTable(perSeedResults)
+            logAblationTable(resultsByScenario)
             assertExperimentRunsLogged()
             ExperimentRunExport.export(
                 context,
                 database.experimentRunDao().getAllChronological(),
-                "experiment_runs",
+                "experiment_runs_scenarios",
                 TAG
             )
-            assertTfliteQualityGates(perSeedResults)
+            assertBaseRatesMatched(resultsByScenario)
+            assertTfliteQualityGates(resultsByScenario.getValue(PredictionAblationScenarios.FULL.name))
         } finally {
             tflite.close()
+        }
+    }
+
+    /**
+     * The constants are calibrated on seeds 1-20; this checks they still hold on the evaluation seeds, so a
+     * generator change cannot silently put the ablation table at different base rates. 0.02 allows for the
+     * seed-to-seed spread of a 10-seed mean.
+     */
+    private fun assertBaseRatesMatched(resultsByScenario: Map<String, Map<Long, List<PredictorEvaluation>>>) {
+        fun meanBaseRate(perSeedResults: Map<Long, List<PredictorEvaluation>>) =
+            perSeedResults.values.map { it.first().metrics.baseRate }.average()
+        val target = meanBaseRate(resultsByScenario.getValue(PredictionAblationScenarios.FULL.name))
+        resultsByScenario.forEach { (scenario, perSeedResults) ->
+            val baseRate = meanBaseRate(perSeedResults)
+            assertTrue(
+                "scenario $scenario base rate $baseRate is not matched to full ($target); " +
+                    "run PredictionBaseRateCalibrationTest",
+                kotlin.math.abs(baseRate - target) <= 0.02
+            )
         }
     }
 
@@ -240,12 +274,14 @@ class PredictionEvaluationInstrumentedTest {
 
     private suspend fun assertExperimentRunsLogged() {
         val rows = database.experimentRunDao().getByTask(StrategyTask.HABIT_PREDICTION.name)
-        assertEquals(630, rows.size)
+        // full: 10 seeds x 3 predictors x (20 latency + 1 eval); every other scenario: 10 x 3 x 1 eval.
+        val scenarioCount = PredictionAblationScenarios.all.size
+        assertEquals(630 + (scenarioCount - 1) * 30, rows.size)
         rows.forEach { row ->
             assertFalse(row.fallbackUsed)
             assertTrue(row.executionTimeNs > 0)
         }
-        rows.filter { it.runLabel?.startsWith("eval-seed-") == true }.forEach { row ->
+        rows.filter { it.runLabel?.startsWith("eval-") == true }.forEach { row ->
             assertNotNull(row.qualityMetricsJson)
         }
         logLatencySummaries(rows)
@@ -297,13 +333,13 @@ class PredictionEvaluationInstrumentedTest {
         }
     }
 
-    private fun logPerSeedRow(seed: Long, results: List<PredictorEvaluation>) {
+    private fun logPerSeedRow(scenario: String, seed: Long, results: List<PredictorEvaluation>) {
         results.forEach { evaluation ->
             val metrics = evaluation.metrics
             val aucLabel = metrics.auc?.let { format(it) } ?: "n/a"
             Log.i(
                 TAG,
-                "seed=$seed ${evaluation.strategyName} n=${metrics.sampleCount} base=${format(metrics.baseRate)} " +
+                "scenario=$scenario seed=$seed ${evaluation.strategyName} n=${metrics.sampleCount} base=${format(metrics.baseRate)} " +
                     "acc=${format(metrics.accuracy)} balAcc=${format(metrics.balancedAccuracy)} auc=$aucLabel " +
                     "brier=${format(metrics.brier)} pComplete=${format(metrics.predictedCompleteShare)} " +
                     "fallbackDays=${evaluation.fallbackDays}"
@@ -311,11 +347,9 @@ class PredictionEvaluationInstrumentedTest {
         }
     }
 
-    private fun logSummaryTable(perSeedResults: Map<Long, List<PredictorEvaluation>>) {
-        val strategyOrder = listOf("HistoricalRate", "MovingAverage", "TfliteHabitPredictor")
-
-        Log.i(TAG, "=== summary (seeds 101-110, eval from 2026-01-08) ===")
-        strategyOrder.forEach { strategyName ->
+    private fun logSummaryTable(scenario: String, perSeedResults: Map<Long, List<PredictorEvaluation>>) {
+        Log.i(TAG, "=== summary scenario=$scenario (seeds 101-110, eval from 2026-01-08) ===")
+        STRATEGY_ORDER.forEach { strategyName ->
             val evaluations = perSeedResults.values.flatten().filter { it.strategyName == strategyName }
             val baseRates = evaluations.map { it.metrics.baseRate }
             val accuracies = evaluations.map { it.metrics.accuracy }
@@ -379,9 +413,56 @@ class PredictionEvaluationInstrumentedTest {
         )
     }
 
+    /**
+     * One line per scenario and predictor (means over seeds), then TFLite minus MovingAverage per scenario.
+     * Ablated scenarios are base-rate matched to `full` (see PredictionAblationScenarios), so
+     * threshold metrics stay comparable; AUC and Brier remain the primary metrics.
+     */
+    private fun logAblationTable(resultsByScenario: Map<String, Map<Long, List<PredictorEvaluation>>>) {
+        Log.i(TAG, "=== ablation table (means over seeds 101-110) ===")
+        resultsByScenario.forEach { (scenario, perSeedResults) ->
+            STRATEGY_ORDER.forEach { strategyName ->
+                val metrics = perSeedResults.values.map { results ->
+                    results.first { it.strategyName == strategyName }.metrics
+                }
+                val aucs = metrics.mapNotNull { it.auc }
+                Log.i(
+                    TAG,
+                    "ablation scenario=$scenario $strategyName | " +
+                        "baseRate=${format(metrics.map { it.baseRate }.average().toFloat())} " +
+                        "auc=${aucs.averageOrNull()} " +
+                        "brier=${format(metrics.map { it.brier }.average().toFloat())} " +
+                        "balAcc=${format(metrics.map { it.balancedAccuracy }.average().toFloat())} " +
+                        "acc=${format(metrics.map { it.accuracy }.average().toFloat())} " +
+                        "pComplete=${format(metrics.map { it.predictedCompleteShare }.average().toFloat())}"
+                )
+            }
+            fun metricsOf(name: String) = perSeedResults.values.map { results ->
+                results.first { it.strategyName == name }.metrics
+            }
+            val tfl = metricsOf("TfliteHabitPredictor")
+            val ma = metricsOf("MovingAverage")
+            val seedCount = tfl.size
+            val aucTfl = tfl.mapNotNull { it.auc }
+            val aucMa = ma.mapNotNull { it.auc }
+            val deltaAuc = if (aucTfl.size == seedCount && aucMa.size == seedCount) {
+                format((aucTfl.average() - aucMa.average()).toFloat())
+            } else {
+                "n/a"
+            }
+            val deltaBrier = format((tfl.map { it.brier }.average() - ma.map { it.brier }.average()).toFloat())
+            val deltaBal = format(
+                (tfl.map { it.balancedAccuracy }.average() - ma.map { it.balancedAccuracy }.average()).toFloat()
+            )
+            Log.i(TAG, "ablation scenario=$scenario TFLite-MovingAverage | dAuc=$deltaAuc dBrier=$deltaBrier dBalAcc=$deltaBal")
+            logSeedWins(perSeedResults, first = "TfliteHabitPredictor", second = "MovingAverage")
+        }
+    }
+
     private fun format(value: Float): String = String.format(Locale.US, "%.4f", value)
 
     private companion object {
         private const val TAG = "HabitSenseEval"
+        private val STRATEGY_ORDER = listOf("HistoricalRate", "MovingAverage", "TfliteHabitPredictor")
     }
 }

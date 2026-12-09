@@ -20,5 +20,5 @@ or when history has fewer than 7 days.
 Retrain from a phone export:
   pip install -r tools/requirements.txt
   python3 tools/train_habit_predictor.py --csv ~/Downloads/habit_prediction_train.csv
-
-tools/generate_habit_predictor_tflite.py writes a hand-set v2 stub for smoke tests only.
+Retraining overwrites both files here and changes every device evaluation table;
+see tools/TRAINING.md and docs/PIPELINE_OVERVIEW.md.
