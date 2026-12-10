@@ -300,7 +300,7 @@ Each run copies one timestamped CSV with all scenarios to the phone at `Download
 adb pull /sdcard/Android/data/com.azizov.habitsense/files/experiment_exports/experiment_runs_scenarios.csv ~/Downloads/
 ```
 
-**Archived result CSVs.** Every CSV named in this doc is copied from the phone into `docs/results/` (the four `experiment_runs_*` files above and `cluster_correlation_runs_20261128_191535.csv`). `python3 tools/verify_results.py` recomputes every table in this doc from that folder (means ± sample SD, seed wins, base rates, predicted-complete shares, latency medians, detection counts, silhouettes). All numbers in this doc were checked against it on 2026-12-09. After a new device run, copy its CSV into `docs/results/`, add the file name to the list at the bottom of the script, and compare before updating a table.
+**Archived result CSVs.** Every CSV named in this doc is copied from the phone into `docs/results/` (the four `experiment_runs_*` files above and `cluster_correlation_runs_20261210_173015.csv`). `python3 tools/verify_results.py` recomputes every table in this doc from that folder (means ± sample SD, seed wins, base rates, predicted-complete shares, latency medians, detection counts, silhouettes). All numbers in this doc were checked against it on 2026-12-09. After a new device run, copy its CSV into `docs/results/`, add the file name to the list at the bottom of the script, and compare before updating a table.
 
 `StrategyExecutor` records **runtime and memory** per run; the harness records **prediction quality**. They complement each other.
 
@@ -328,6 +328,8 @@ In the `full` scenario, summary lines are **detection rates**. In a control scen
 
 **Clustering quality** (Heuristic + K-Means, `full` only): mean silhouette in the shared standardized 4-D space (`ClusteringFeatureBuilder.buildStandardized`), label shares, largest label share; K-Means iterations and convergence from `outputSummaryJson`.
 
+**Latency** (`full` only, added 2026-12-10): per seed, each of the four methods gets 5 untimed warm-up calls and 20 timed `executeAndLog` calls (`runLabel = latency-seed-*`, no `qualityMetricsJson`), the same pattern as prediction, so all six methods have 200 warm samples. Logcat prints `p50Ns` / `p90Ns` per method. The quality rows are unchanged (60 correlation, 20 clustering), and the strategies keep no state between calls (K-Means seeds its own `Random` per call), so the detection and silhouette numbers must reproduce the 2026-11-28 run exactly. They did: all 80 quality rows of the 2026-12-10 run (quality metrics and output summaries) are identical to the 2026-11-28 run, which was then removed from `docs/results/` (it remains in git history). Compare latency only within a task (MovingAverage vs TFLite, HeuristicRules vs K-Means, Spearman vs Apriori): prediction times one single-day forecast, clustering and correlation time a whole 365-day window. The 2026-11-28 CSV had only one cold run per method and seed (the first seed was 2–8× slower); do not use its timings.
+
 **On device (Mac):**
 
 ```bash
@@ -337,9 +339,9 @@ export JAVA_HOME="/Applications/Android Studio.app/Contents/jbr/Contents/Home"
 adb logcat -d -s HabitSenseEval4
 ```
 
-Export: timestamped `Downloads/HabitSense/cluster_correlation_runs_<yyyyMMdd_HHmmss>.csv` (plus app-private `experiment_exports/cluster_correlation_runs.csv`). The run behind the table below is archived as `docs/results/cluster_correlation_runs_20261128_191535.csv` and checked by `tools/verify_results.py`.
+Export: timestamped `Downloads/HabitSense/cluster_correlation_runs_<yyyyMMdd_HHmmss>.csv` (plus app-private `experiment_exports/cluster_correlation_runs.csv`). The run behind the tables below is archived as `docs/results/cluster_correlation_runs_20261210_173015.csv` and checked by `tools/verify_results.py`.
 
-**Measured summary (2026-11-28, device run)**
+**Measured summary (2026-12-10 device run; quality numbers identical to the first run on 2026-11-28)**
 
 | Method | MOOD_COMPLETION (full) | LOW_MOOD_SPEND seeds (full) | MOOD_COMPLETION (no-mood-completion) | LOW_MOOD_SPEND (no-low-mood-spend) | Silhouette mean ± SD | Largest label share |
 |--------|------------------------|-----------------------------|--------------------------------------|-----------------------------------|----------------------|---------------------|
@@ -347,6 +349,16 @@ Export: timestamped `Downloads/HabitSense/cluster_correlation_runs_<yyyyMMdd_HHm
 | AprioriRuleMining | 8/40 | 7/10 | 1/40 (control) | 0/10 (control) | — | — |
 | HeuristicRules | — | — | — | — | 0.1076 ± 0.0273 | 0.6014 |
 | KMeans | — | — | — | — | 0.2767 ± 0.0133 | 0.3614 (converged 10/10, mean 9.4 iter) |
+
+**Latency, all six methods** (warm, 200 timed runs each: 20 per seed × seeds 101–110, after 5 warm-up calls; same device). Prediction rows come from `experiment_runs_scenarios_20261209_210106.csv` (`full`), clustering and correlation rows from `cluster_correlation_runs_20261210_173015.csv`. Compare baseline vs complex within a task only; the tasks do different amounts of work per call.
+
+| Task (work per call) | Baseline: median / p90 | Complex: median / p90 |
+|---|---|---|
+| Habit prediction (one day, 4 habits, 364-day history) | MovingAverage 0.028 / 0.062 ms | TFLite 0.327 / 0.469 ms |
+| Day clustering (365 days) | HeuristicRules 0.624 / 1.793 ms | KMeans 3.863 / 6.681 ms |
+| Correlation (365 days) | SpearmanRank 11.738 / 14.591 ms | AprioriRuleMining 34.154 / 36.398 ms |
+
+HistoricalRate (evaluation-only reference): 0.231 / 0.460 ms. In every task the complex method is slower (about 12×, 6× and 3× by median), and every method stays well under 50 ms per call on the device, so none of them is a cost problem for an on-device Insights snapshot.
 
 ## JVM unit tests (`app/src/test`)
 

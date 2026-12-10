@@ -51,18 +51,27 @@ def wins(a, b, key, lower_better=False):
     return sum(da[s] > db[s] for s in seeds), len(seeds)
 
 
+def is_latency(r):
+    return r["runLabel"].startswith("latency-")
+
+
 def latency(rows):
+    """strategy -> (n, median ms, p90 ms), same index rule as the instrumented tests."""
     by = defaultdict(list)
     for r in rows:
-        if r["runLabel"].startswith("latency-"):
+        if is_latency(r):
             by[r["strategyName"]].append(int(r["executionTimeNs"]))
-    return {k: sorted(v)[len(v) // 2] / 1e6 for k, v in by.items()}
+    out = {}
+    for k, v in by.items():
+        v = sorted(v)
+        out[k] = (len(v), round(v[len(v) // 2] / 1e6, 3), round(v[int((len(v) - 1) * 0.9)] / 1e6, 3))
+    return out
 
 
 def report_prediction(name):
     rows = load(name)
     print(f"\n######## {name}  rows={len(rows)}  fallbackUsed={sum(r['fallbackUsed']=='true' for r in rows)}")
-    print("latency median ms:", {k: round(v, 3) for k, v in latency(rows).items()})
+    print("latency (n, median ms, p90 ms):", latency(rows))
     for scenario, by in eval_groups(rows).items():
         print(f"--- scenario {scenario}")
         for s in ORDER:
@@ -85,8 +94,10 @@ def report_prediction(name):
 
 
 def report_clustering(name):
-    rows = load(name)
-    print(f"\n######## {name}  rows={len(rows)}")
+    all_rows = load(name)
+    print(f"\n######## {name}  rows={len(all_rows)}")
+    print("latency (n, median ms, p90 ms):", latency(all_rows) or "none (single cold run per seed only)")
+    rows = [r for r in all_rows if not is_latency(r)]
     det = defaultdict(lambda: [0, 0, 0, 0])
     for r in rows:
         if r["taskType"] != "CORRELATION":
@@ -116,4 +127,4 @@ def report_clustering(name):
 for n in ["experiment_runs_20261123_012022", "experiment_runs_20261123_203155",
           "experiment_runs_independent_20261208_220942", "experiment_runs_scenarios_20261209_210106"]:
     report_prediction(n)
-report_clustering("cluster_correlation_runs_20261128_191535")
+report_clustering("cluster_correlation_runs_20261210_173015")

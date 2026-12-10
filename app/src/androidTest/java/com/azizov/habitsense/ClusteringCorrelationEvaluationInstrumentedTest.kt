@@ -6,6 +6,7 @@ import androidx.room.Room
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.azizov.habitsense.data.local.HabitSenseDatabase
+import com.azizov.habitsense.data.local.entity.ExperimentRunEntity
 import com.azizov.habitsense.data.platform.AndroidMemorySampler
 import com.azizov.habitsense.data.repository.DailyDataRepository
 import com.azizov.habitsense.data.synthetic.SyntheticDataConfig
@@ -65,6 +66,15 @@ class ClusteringCorrelationEvaluationInstrumentedTest {
         val method: String,
         val qualities: MutableList<ClusteringQualityResult> = mutableListOf(),
         val kMeansMeta: MutableList<Pair<Int?, Boolean?>> = mutableListOf()
+    )
+
+    private class LatencySpec(
+        val task: StrategyTask,
+        val strategyName: String,
+        val strategyVersion: String,
+        val mode: StrategyMode,
+        val featureSchemaVersion: Int,
+        val run: () -> Any
     )
 
     private val scenarios = listOf(
@@ -207,6 +217,49 @@ class ClusteringCorrelationEvaluationInstrumentedTest {
                         }
                         logClusterSeedRow(seed, clusterer.strategyName, quality, exec.result)
                     }
+
+                    // Repeated warm timing, same pattern as PredictionEvaluationInstrumentedTest:
+                    // 5 untimed calls, then 20 timed calls per method. Latency does not depend on the scenario.
+                    listOf(
+                        LatencySpec(StrategyTask.CORRELATION, spearman.strategyName, spearman.strategyVersion, StrategyMode.BASELINE, 0) {
+                            spearman.analyze(dailyRange, habitIds)
+                        },
+                        LatencySpec(StrategyTask.CORRELATION, apriori.strategyName, apriori.strategyVersion, StrategyMode.COMPLEX, 0) {
+                            apriori.analyze(dailyRange, habitIds)
+                        },
+                        LatencySpec(StrategyTask.DAY_CLUSTERING, heuristic.strategyName, heuristic.strategyVersion, StrategyMode.BASELINE, 0) {
+                            heuristic.cluster(dailyRange, habitIds)
+                        },
+                        LatencySpec(
+                            StrategyTask.DAY_CLUSTERING,
+                            kMeans.strategyName,
+                            kMeans.strategyVersion,
+                            StrategyMode.COMPLEX,
+                            ClusteringFeatureSchema.VERSION
+                        ) {
+                            kMeans.cluster(dailyRange, habitIds)
+                        }
+                    ).forEach { spec ->
+                        repeat(LATENCY_WARMUP_RUNS) { spec.run() }
+                        repeat(LATENCY_TIMED_RUNS) {
+                            strategyExecutor.executeAndLog(
+                                ExperimentContext(
+                                    task = spec.task,
+                                    strategyName = spec.strategyName,
+                                    strategyVersion = spec.strategyVersion,
+                                    mode = spec.mode,
+                                    featureSchemaVersion = spec.featureSchemaVersion,
+                                    inputStartDate = startDate,
+                                    inputEndDate = dailyRange.last().dateString,
+                                    inputDayCount = dailyRange.size,
+                                    habitCount = habitIds.size,
+                                    runLabel = "latency-seed-$seed"
+                                )
+                            ) {
+                                spec.run()
+                            }
+                        }
+                    }
                 }
             }
         }
@@ -303,10 +356,22 @@ class ClusteringCorrelationEvaluationInstrumentedTest {
     }
 
     private suspend fun assertStructuralRuns() {
-        val corrRows = database.experimentRunDao().getByTask(StrategyTask.CORRELATION.name)
+        fun isLatency(row: ExperimentRunEntity) = row.runLabel?.startsWith("latency-") == true
+        val allCorrRows = database.experimentRunDao().getByTask(StrategyTask.CORRELATION.name)
+        val allClusterRows = database.experimentRunDao().getByTask(StrategyTask.DAY_CLUSTERING.name)
+        val corrRows = allCorrRows.filterNot(::isLatency)
+        val clusterRows = allClusterRows.filterNot(::isLatency)
         assertEquals(60, corrRows.size)
-        val clusterRows = database.experimentRunDao().getByTask(StrategyTask.DAY_CLUSTERING.name)
         assertEquals(20, clusterRows.size)
+
+        // 10 seeds x 2 methods x LATENCY_TIMED_RUNS per task
+        val latencyRows = (allCorrRows + allClusterRows).filter(::isLatency)
+        assertEquals(2 * 2 * 10 * LATENCY_TIMED_RUNS, latencyRows.size)
+        latencyRows.forEach { row ->
+            assertFalse(row.fallbackUsed)
+            assertTrue(row.executionTimeNs > 0)
+        }
+        logLatencySummaries(latencyRows)
 
         (corrRows + clusterRows).forEach { row ->
             assertFalse(row.fallbackUsed)
@@ -326,9 +391,23 @@ class ClusteringCorrelationEvaluationInstrumentedTest {
         }
     }
 
+    private fun logLatencySummaries(rows: List<ExperimentRunEntity>) {
+        rows.groupBy { it.strategyName }.forEach { (strategyName, strategyRows) ->
+            val times = strategyRows.map { it.executionTimeNs }.sorted()
+            val heap = strategyRows.map { it.usedHeapDeltaKb }.sorted()
+            Log.i(
+                TAG,
+                "$strategyName latency | n=${times.size} p50Ns=${times[times.size / 2]} " +
+                    "p90Ns=${times[((times.size - 1) * 0.9).toInt()]} medianUsedHeapKb=${heap[heap.size / 2]}"
+            )
+        }
+    }
+
     private fun format(value: Float): String = String.format(Locale.US, "%.4f", value)
 
     private companion object {
         private const val TAG = "HabitSenseEval4"
+        private const val LATENCY_WARMUP_RUNS = 5
+        private const val LATENCY_TIMED_RUNS = 20
     }
 }
