@@ -6,7 +6,10 @@ data class PredictionSample(
     val label: Boolean,
     val probability: Float,
     /** The predictor's own decision ([com.azizov.habitsense.domain.ai.model.HabitPrediction.predictedComplete]); threshold metrics use this, not [probability]. */
-    val predicted: Boolean
+    val predicted: Boolean,
+    /** Target day and habit, filled by [HabitPredictionEvaluator.collectSamples]; metrics ignore them. */
+    val targetDate: String = "",
+    val habitId: Long = 0L
 )
 
 fun PredictionMetricsResult.toQualityMetrics(): Map<String, Double> = buildMap {

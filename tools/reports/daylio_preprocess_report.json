@@ -1,0 +1,122 @@
+{
+  "window": [
+    "2019-10-28",
+    "2021-04-16"
+  ],
+  "dayCount": 537,
+  "multiEntryDays": 6,
+  "halves": {
+    "half1": [
+      "2019-10-28",
+      "2020-07-21",
+      268
+    ],
+    "half2": [
+      "2020-07-22",
+      "2021-04-16",
+      269
+    ]
+  },
+  "moodDistribution": {
+    "1": 21,
+    "2": 22,
+    "3": 95,
+    "4": 260,
+    "5": 139
+  },
+  "habits": {
+    "meditation": {
+      "createdAt": "2019-10-28",
+      "activeDays": 537,
+      "rate": 0.7932960893854749,
+      "rateHalf1": 0.9104477611940298,
+      "rateHalf2": 0.6765799256505576
+    },
+    "prayer": {
+      "createdAt": "2019-11-01",
+      "activeDays": 533,
+      "rate": 0.6210131332082551,
+      "rateHalf1": 0.5909090909090909,
+      "rateHalf2": 0.6505576208178439
+    },
+    "writing": {
+      "createdAt": "2019-10-31",
+      "activeDays": 534,
+      "rate": 0.5917602996254682,
+      "rateHalf1": 0.33584905660377357,
+      "rateHalf2": 0.8438661710037175
+    },
+    "reading": {
+      "createdAt": "2019-10-28",
+      "activeDays": 537,
+      "rate": 0.41527001862197394,
+      "rateHalf1": 0.25,
+      "rateHalf2": 0.5799256505576208
+    },
+    "cleaning": {
+      "createdAt": "2019-12-12",
+      "activeDays": 492,
+      "rate": 0.35772357723577236,
+      "rateHalf1": 0.07623318385650224,
+      "rateHalf2": 0.5910780669144982
+    }
+  },
+  "activityBaseRates": {
+    "youtube": 0.9963,
+    "streaming": 0.9832,
+    "reddit": 0.9497,
+    "good meal": 0.8771,
+    "walk": 0.8715,
+    "watching series": 0.8678,
+    "audio books": 0.8436,
+    "fasting": 0.825,
+    "meditation": 0.7933,
+    "news update": 0.7449,
+    "shower": 0.6778,
+    "power nap": 0.6704,
+    "prayer": 0.6164,
+    "writing": 0.5885,
+    "penpal": 0.581,
+    "language learning": 0.5698,
+    "songs": 0.4823,
+    "research": 0.4655,
+    "tutorial": 0.4562,
+    "coding": 0.4469,
+    "learning": 0.4451,
+    "new things": 0.4358,
+    "documentary": 0.4264,
+    "reading": 0.4153,
+    "cooking": 0.3985,
+    "art": 0.3352,
+    "cleaning": 0.3277,
+    "quran": 0.2924,
+    "dota 2": 0.2719,
+    "podcast": 0.2663,
+    "love": 0.2272,
+    "keto": 0.1899,
+    "designing": 0.162,
+    "weight log": 0.1285,
+    "write dairy": 0.1173,
+    "recording": 0.1136,
+    "movies": 0.1024,
+    "family": 0.095,
+    "email": 0.0764,
+    "repair": 0.067,
+    "travel": 0.0596,
+    "exercise": 0.0521,
+    "shave": 0.0521,
+    "poetry": 0.0391,
+    "yoga": 0.0261,
+    "holotropic": 0.0242,
+    "jobs": 0.0223,
+    "kaballah": 0.0205,
+    "trimming": 0.0205,
+    "friends": 0.0168,
+    "shopping": 0.0093,
+    "gaming": 0.0074,
+    "hiking": 0.0056,
+    "party": 0.0056,
+    "phd": 0.0056,
+    "video editing": 0.0056
+  }
+}

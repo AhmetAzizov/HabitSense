@@ -1,7 +1,7 @@
 # HabitSense — how data and AI fit together
 
 > **How to use this doc.** This is a working engineering note, kept in sync with the code, not a citable source.
-> - **Numbers:** every result table was checked against its source file on 2026-12-09: the device tables against the CSVs in `docs/results/` with `tools/verify_results.py`, and the threshold tables against the JSON reports in `tools/reports/`. In the thesis, cite the source file, not this doc. If a number here disagrees with its file, the file wins.
+> - **Numbers:** every result table was checked against its source file on 2026-12-09 (the Daylio tables on 2026-12-11): the device tables against the CSVs in `docs/results/` with `tools/verify_results.py`, and the threshold tables against the JSON reports in `tools/reports/`. In the thesis, cite the source file, not this doc. If a number here disagrees with its file, the file wins.
 > - **Inferences:** sentences marked "likely", "apparently" or "an inference" are hypotheses. Keep them labelled as hypotheses in the thesis.
 > - **Statistical background:** claims such as Brier being minimized by the base rate for i.i.d. outcomes, the Fisher z correction, or AUC being threshold-free are standard results stated without sources. Cite literature for them, not this doc.
 > - **Design rationale:** sections like "Why the app keeps MovingAverage at 0.5" record the author's decisions. They are arguments to defend, not findings.
@@ -300,7 +300,7 @@ Each run copies one timestamped CSV with all scenarios to the phone at `Download
 adb pull /sdcard/Android/data/com.azizov.habitsense/files/experiment_exports/experiment_runs_scenarios.csv ~/Downloads/
 ```
 
-**Archived result CSVs.** Every CSV named in this doc is copied from the phone into `docs/results/` (the four `experiment_runs_*` files above and `cluster_correlation_runs_20261210_173015.csv`). `python3 tools/verify_results.py` recomputes every table in this doc from that folder (means ± sample SD, seed wins, base rates, predicted-complete shares, latency medians, detection counts, silhouettes). All numbers in this doc were checked against it on 2026-12-09. After a new device run, copy its CSV into `docs/results/`, add the file name to the list at the bottom of the script, and compare before updating a table.
+**Archived result CSVs.** Every CSV named in this doc is copied from the phone into `docs/results/`: the four `experiment_runs_*` files above, `cluster_correlation_runs_20261210_173015.csv`, and the Daylio aggregates `daylio_runs_20261211_125534.csv` and `daylio_links_20261211_125534.csv`. The Daylio per-sample CSV stays in the gitignored `docs/results/local/`; see [Real-world evaluation](#real-world-evaluation-daylio-2026-12-11). `python3 tools/verify_results.py` recomputes every table in this doc from that folder (means ± sample SD, seed wins, base rates, predicted-complete shares, latency medians, detection counts, silhouettes). All numbers in this doc were checked against it on 2026-12-09. After a new device run, copy its CSV into `docs/results/`, add the file name to the list at the bottom of the script, and compare before updating a table.
 
 `StrategyExecutor` records **runtime and memory** per run; the harness records **prediction quality**. They complement each other.
 
@@ -360,6 +360,208 @@ Export: timestamped `Downloads/HabitSense/cluster_correlation_runs_<yyyyMMdd_HHm
 
 HistoricalRate (evaluation-only reference): 0.231 / 0.460 ms. In every task the complex method is slower (about 12×, 6× and 3× by median), and every method stays well under 50 ms per call on the device, so none of them is a cost problem for an on-device Insights snapshot.
 
+## Real-world evaluation (Daylio, 2026-12-11)
+
+**Why.** Every table above uses synthetic data, and TFLite was trained on that same generator. This external validity check runs the same six methods, unchanged, on one real person's Daylio mood and activity log. It is evaluation only: nothing was retrained, and the model, its metadata, the deployed thresholds and the app are unchanged.
+
+**Data and license.** Kaggle "Daylio Mood Tracker" (Abid Ali Awan), `Daylio_Abid.csv`: one user, 940 entries. The data may not be redistributed, so three files stay local and are gitignored:
+- the raw CSV;
+- the cleaned asset, `app/src/androidTest/assets/daylio/`;
+- the per-sample prediction CSV, `docs/results/local/`.
+
+Only aggregates are committed:
+- `docs/results/daylio_runs_20261211_125534.csv` (the `experiment_runs` rows)
+- `docs/results/daylio_links_20261211_125534.csv` (correlation statistics)
+- `tools/reports/daylio_preprocess_report.json`
+- `tools/reports/daylio_threshold_report.json`
+
+**Preprocessing** (`tools/daylio_preprocess.py`, standard library only):
+- **Window.** 2019-10-28..2021-04-16, 537 contiguous days. Before this window the log has gaps of 38–94 days. 6 days have more than one entry.
+- **Merging a day's entries.** Mood (Awful..Amazing → 1..5) is the mean, rounded half up. An activity counts as done if any entry that day lists it (trimmed, lower-case).
+- **Mood distribution.** 1: 21, 2: 22, 3: 95, 4: 260, 5: 139, so 74% of days are Good or Amazing. Mood falls between the halves: mean 4.18 → 3.59, and days with mood 1–2 go from 9 to 34.
+- **Habits.** A habit is a Daylio activity, and its `createdAtDateString` is its first appearance in the window. From that day on, every day is written explicitly as done or not done. There are no expenses.
+
+| Habit | Created | Rate from creation | First half → second half |
+|---|---|---|---|
+| meditation | 2019-10-28 | 0.79 | 0.91 → 0.68 |
+| prayer | 2019-11-01 | 0.62 | 0.59 → 0.65 |
+| writing | 2019-10-31 | 0.59 | 0.34 → 0.84 |
+| reading | 2019-10-28 | 0.42 | 0.25 → 0.58 |
+| cleaning | 2019-12-12 | 0.36 | 0.08 → 0.59 |
+
+The halves are 2019-10-28..2020-07-21 (268 days) and 2020-07-22..2021-04-16 (269 days). Excluded activities:
+- youtube, streaming, reddit: done on 95–100% of days.
+- coding: a step from 0.01 to 0.88 between the halves.
+- cooking: first appears 2020-08-27, after the midpoint, then 0.92.
+- language learning: 0.89 after its first appearance.
+- rare activities.
+
+**Test.** `DaylioEvaluationInstrumentedTest` (Logcat `HabitSenseDaylio`):
+- **Loading.** It loads the asset into in-memory Room through the repository (`addHabit`, `setHabitCompletion`, `setMood`).
+- **Code paths.** It runs the same paths as the synthetic tests: `HabitPredictionEvaluator`, `ClusteringQuality`, and the two correlation analyzers.
+- **Rows and exports.** It writes 11 `experiment_runs` rows: `daylio-eval` ×3, `daylio-cluster` ×2, and `daylio-corr-<full|half1|half2>` ×6. It exports `daylio_runs`, `daylio_links` and `daylio_prediction_samples`.
+- **Checks.** There are no quality gates, because there is no ground truth. It asserts structure only:
+  - 537 days and the same sample count for every predictor;
+  - no fallbacks and silhouettes in range;
+  - expense pairs have ρ = 0 and no `spend_*` rule appears.
+- **No latency rows.** Latency comes from the synthetic runs.
+- **Missing asset.** The test is skipped (`Assume`) when the asset is missing.
+
+**Code change.** `HabitPredictionEvaluator.collectSamples` returns each predictor's samples with `targetDate` and `habitId`. `evaluate` is now `PredictionMetrics.compute` over those samples. Nothing changes for existing results:
+- the JVM test `collectSamples_matchesEvaluate_andCarriesDateAndHabit` covers the equivalence;
+- `tools/verify_results.py` prints the same output for every synthetic CSV before and after the change.
+
+### Habit prediction on Daylio
+
+The walk-forward runs from 2019-11-04 (the first day with 7 days of history) to 2021-04-16: 530 target days and 2612 habit-day samples (cleaning 492, every other habit 530). The base rate is 0.560 and there are no fallback days. Thresholds are as deployed: HistoricalRate and MovingAverage at 0.5, TFLite at 0.79.
+
+| Predictor | AUC (pooled) | Macro AUC (5 habits) | Brier | Balanced acc. | Accuracy | Predicted-complete share |
+|---|---|---|---|---|---|---|
+| HistoricalRate | 0.7763 | 0.7435 | 0.2251 | 0.6600 | 0.6443 | 0.388 |
+| MovingAverage | **0.8719** | **0.8531** | **0.1439** | **0.7950** | **0.7982** | 0.562 |
+| TFLite | 0.7947 | 0.7706 | 0.2423 | 0.7804 | 0.7707 | 0.452 |
+
+Per habit (HR = HistoricalRate, MA = MovingAverage):
+
+| Habit | Base rate | AUC HR / MA / TFLite | Brier MA / TFLite | Balanced acc. MA / TFLite |
+|---|---|---|---|---|
+| meditation | 0.791 | 0.7164 / 0.8729 / 0.8482 | 0.1117 / 0.1294 | 0.7486 / 0.7960 |
+| prayer | 0.623 | 0.5612 / 0.8095 / 0.7213 | 0.1707 / 0.2267 | 0.7255 / 0.7026 |
+| writing | 0.594 | 0.8547 / 0.8691 / 0.8068 | 0.1424 / 0.2283 | 0.7965 / 0.7798 |
+| reading | 0.419 | 0.8055 / 0.8898 / 0.8129 | 0.1283 / 0.2954 | 0.8241 / 0.8118 |
+| cleaning | 0.358 | 0.7797 / 0.8244 / 0.6636 | 0.1680 / 0.3385 | 0.7447 / 0.6924 |
+
+**Thresholds re-tuned on Daylio (evaluation only).** `tools/daylio_report.py` reads the local samples CSV and picks each predictor's threshold with `habit_metrics.choose_threshold`, the function that chose TFLite's 0.79. It tunes on the first 30% of target dates (2019-11-04..2020-04-10, 159 days) and scores on the remaining 70% (2020-04-11..2021-04-16, 371 days, base rate 0.644). The re-tuned thresholds are not written to the model metadata or the app.
+
+| Predictor | Row (last 70% of dates) | Threshold | AUC | Brier | Balanced acc. | Accuracy | Predicted-complete share |
+|---|---|---|---|---|---|---|---|
+| HistoricalRate | deployed | 0.50 | 0.6449 | 0.2745 | 0.5823 | 0.5606 | 0.449 |
+| HistoricalRate | re-tuned | 0.26 | 0.6449 | 0.2745 | 0.6544 | 0.7003 | 0.704 |
+| MovingAverage | deployed | 0.50 | 0.8099 | 0.1708 | 0.7250 | 0.7536 | 0.664 |
+| MovingAverage | re-tuned | 0.40 | 0.8099 | 0.1708 | 0.6902 | 0.7520 | 0.769 |
+| TFLite | deployed | 0.79 | 0.7638 | 0.2099 | 0.7342 | 0.7191 | 0.515 |
+| TFLite | re-tuned | 0.78 | 0.7638 | 0.2099 | 0.7350 | 0.7224 | 0.524 |
+
+**Interpretation.**
+- **The synthetic ranking reverses.** On synthetic `full` data TFLite beats MovingAverage on AUC by +0.030. On Daylio, MovingAverage wins on every threshold-free measure:
+  - pooled AUC 0.872 vs 0.795, and macro AUC 0.853 vs 0.771;
+  - Brier 0.144 vs 0.242;
+  - per-habit AUC for all five habits.
+
+  TFLite's learned advantage does not transfer to this user. Two causes are likely:
+  - **Habit structure.** Real habits come in long runs and change level over time, and a 7-day share follows that well. The synthetic streak structure that TFLite learned does not match it.
+  - **Inputs TFLite never saw in training.** `expense_total_norm` is 0 every day, mood is always logged, and mood is skewed high.
+- **TFLite is miscalibrated, but it still ranks.** Its mean predicted probability is 0.77 against a base rate of 0.56: 0.70 on missed habit-days and 0.83 on completed ones. That gives it the worst Brier of the three, worse even than HistoricalRate, while its AUC is 0.79. Its outputs stay compressed near the synthetic ~82% base rate.
+
+  These means come from the local samples CSV and cannot be recomputed from the committed files.
+- **The 0.79 cut still works for TFLite.** Re-tuning on Daylio picks 0.78, and balanced accuracy at the deployed cuts is close (MovingAverage 0.795, TFLite 0.780). The earlier caveat was that 0.79 would be biased on a user with a different base rate (see the INDEPENDENT control above). Here that bias shows up in Brier, not in the yes/no verdicts. The reason is that TFLite's output scale does not follow the user's base rate.
+- **Re-tuning on early data does not help MovingAverage.** Its balanced accuracy falls from 0.725 to 0.690. The habits drift: writing and cleaning were much rarer in the tuning period, so a cut fitted there (0.40) predicts "complete" too often later.
+
+  HistoricalRate gains from re-tuning (0.582 → 0.654), because its rate over all history lags rising habits: its mean probability is 0.43 against a base rate of 0.56. Under drift, tuning a per-user threshold on early data is not reliable. AUC and Brier remain the primary metrics, as on synthetic data.
+- **Short-term persistence is the main signal.** Both history-window models beat HistoricalRate. Prayer has the most stable rate, so its long-run rate ranks almost at chance (AUC 0.56), while its last 7 days still rank well (0.81).
+- **Pooled AUC flatters HistoricalRate.** Pooled AUC is 0.776 but macro AUC is 0.744, because pooling rewards knowing which habit is more frequent. Report both.
+
+### Day clustering on Daylio
+
+| Method | Silhouette | Largest share | Days per label |
+|---|---|---|---|
+| HeuristicRules | 0.3837 | 0.613 | MixedDay 329, BalancedDay 126, StressedSpendingDay 43, ProductiveDay 39 |
+| KMeans | 0.4122 | 0.380 | 204 / 164 / 115 / 54; converged in 3 iterations |
+
+**Interpretation.**
+- **Zero-variance expense columns are already handled.** `ClusteringFeatureBuilder.buildStandardized` maps a column with SD 0 to all 0, so there are no NaNs and no code change was needed.
+- **Both methods effectively cluster in 2-D.** The remaining features are mood (5 values) and completion rate (a few values with 4–5 habits), so days collapse onto a coarse grid of a few dozen points. That grid is part of why both silhouettes are higher than on synthetic data (0.11 / 0.28). Compare the methods only within this dataset.
+- **K-Means still leads.** It beats the heuristic, as on synthetic data, but by much less (0.03 vs 0.17).
+- **On this data, "StressedSpendingDay" means a low-mood day.** The heuristic rule is `mood <= 2 || high spend`. With no expenses, `SpendThreshold` is 0 and no day is high spend. The 43 days are exactly the mood 1–2 days (21 + 22), so the label name is misleading here. The product label is left as it is.
+
+### Correlation on Daylio
+
+**Setup.**
+- **Spearman.** 15 pairs per window: mood and the 5 habits. Expense pairs (ρ = 0, p = 1) and `habit_completion_rate` are left out. A pair is significant when its Benjamini–Hochberg q < 0.05, computed within each window over its 15 tests.
+- **Apriori.** Default thresholds: support 0.15, confidence 0.6, lift 1.1.
+- **Split-half stability.** A link is stable when it is significant in both halves with the same sign (Spearman), or when a rule on the same item pair appears in both halves (Apriori). All five habits exist in both halves.
+- **No ground truth.** Unlike the planted-effect tables, these are descriptive results.
+
+| Window | Spearman significant / pairs | Apriori rules |
+|---|---|---|
+| full | 11 / 15 | 12 |
+| half1 | 6 / 15 | 7 |
+| half2 | 6 / 15 | 12 |
+
+Spearman, full window (p < 1e-15 is printed as 0 by the normal approximation):
+
+| Pair | ρ full | q full | ρ half1 | ρ half2 | Stable |
+|---|---|---|---|---|---|
+| writing ~ reading | +0.446 | < 1e-15 | +0.403 | +0.277 | **yes** |
+| writing ~ cleaning | +0.358 | 6.7e-15 | +0.265 | +0.080 | no |
+| meditation ~ prayer | +0.276 | 1.3e-09 | +0.112 | +0.443 | no |
+| reading ~ cleaning | +0.216 | 9.4e-06 | +0.154 | +0.043 | no |
+| prayer ~ writing | +0.200 | 1.8e-05 | +0.327 | +0.028 | no |
+| mood ~ writing | −0.196 | 2.2e-05 | −0.163 | +0.169 | no |
+| meditation ~ cleaning | −0.175 | 3.0e-04 | +0.100 | −0.090 | no |
+| mood ~ meditation | +0.163 | 4.2e-04 | +0.198 | −0.002 | no |
+| prayer ~ reading | +0.142 | 0.0023 | +0.285 | −0.008 | no |
+| mood ~ cleaning | −0.126 | 0.0087 | −0.097 | +0.156 | no |
+| meditation ~ writing | −0.125 | 0.0074 | −0.026 | +0.075 | no |
+| mood ~ reading | −0.067 | 0.165 (n.s.) | −0.081 | +0.182 | no |
+| meditation ~ reading | −0.055 | 0.249 (n.s.) | +0.030 | +0.056 | no |
+| prayer ~ cleaning | −0.054 | 0.260 (n.s.) | +0.107 | −0.150 | no |
+| mood ~ prayer | −0.004 | 0.926 (n.s.) | +0.086 | −0.043 | no |
+
+Apriori, full window: 12 rules, all habit↔habit. Lift runs from 1.11 to 1.45. The strongest rules:
+
+| Rule | Support | Confidence | Lift | Stable |
+|---|---|---|---|---|
+| writing_miss → reading_miss | 0.346 | 0.849 | 1.452 | no |
+| reading_done → writing_done | 0.354 | 0.851 | 1.439 | **yes** |
+| cleaning_done → writing_done | 0.309 | 0.864 | 1.366 | no |
+| writing_miss → cleaning_miss | 0.319 | 0.867 | 1.351 | no |
+| meditation_done ↔ prayer_done | 0.546 | 0.690 / 0.879 | 1.110 | no |
+
+(The other 6 rules have lift 1.13–1.15 and are not stable; `python3 tools/verify_results.py` prints all 12.)
+
+**Interpretation.**
+- **Only one link is stable, and both methods find it.** That link is writing ↔ reading (Spearman ρ +0.45 overall, +0.40 / +0.28 by half; Apriori `reading_done → writing_done`, lift 1.44, in both halves). Ten of the 11 significant Spearman links fail the split-half check.
+- **Many full-window links come from shared trends.** Between the halves writing, reading and cleaning rise, meditation falls, and mood falls (4.18 → 3.59). Two variables that both move between the halves correlate over the whole window, even if they do not move together from day to day within each period.
+
+  The clearest case is mood ~ writing: −0.20 overall, but −0.16 in the first half and +0.17 in the second. The overall sign comes from the change between the halves, not from co-movement within either half. For a single non-stationary user, a full-window correlation is weak evidence without a split-half or detrended check.
+- **There is no stable mood ↔ habit link.** The mood links are weak (|ρ| ≤ 0.20) and change sign between halves. The kind of effect planted as MOOD_COMPLETION in the synthetic data has no reliable counterpart in this user's log.
+- **Apriori cannot find mood rules here.** `mood_low` is on about 8% of days, below the 0.15 minimum support. `mood_high` is on 74% of days, so its lift with any habit stays below 1.1. On this data Apriori only measures habit co-occurrence.
+- **LOW_MOOD_SPEND cannot be tested.** There are no expenses, so every day is `spend_low` with lift 1.0 and no spend rule can pass.
+
+### Limitations (Daylio)
+- **One user, 537 days.** Nothing here generalises across users.
+- **Logged, not attempted.** Daylio records activities that were logged, not habits that were attempted. A missing entry counts as "not done".
+- **Creation dates are inferred.** Each creation date is a first appearance, and meditation and reading are already present on the first day of the window. The label on a creation day is always 1, which affects 1 evaluated sample per predictor (cleaning on 2019-12-12).
+- **Mood is skewed toward Good and drifts downward**, which limits mood-based rules and correlations.
+- **No expenses.** LOW_MOOD_SPEND cannot be tested. TFLite gets `expense_total_norm` = 0 every day, an input it never saw in training. The heuristic high-spend condition never fires. Clustering uses only mood and completion rate.
+- **The habits drift.** Their rates change over time and they come in long runs. The prediction results mostly measure short-term persistence, and full-window correlations mix in time trends.
+- **Pooled metrics mix habits** with different base rates. Macro and per-habit numbers are reported next to them.
+
+**Rerun.**
+
+```bash
+python3 -I tools/daylio_preprocess.py --input ~/Downloads/Daylio_Abid.csv   # writes the gitignored asset + preprocess report
+export JAVA_HOME="/Applications/Android Studio.app/Contents/jbr/Contents/Home"
+./gradlew :app:connectedDebugAndroidTest \
+  -Pandroid.testInstrumentationRunnerArguments.class=com.azizov.habitsense.DaylioEvaluationInstrumentedTest
+adb logcat -d -s HabitSenseDaylio
+```
+
+Then copy files from the phone's `Downloads/HabitSense`:
+- `daylio_runs_<stamp>.csv` and `daylio_links_<stamp>.csv` to `docs/results/`;
+- `daylio_prediction_samples_<stamp>.csv` to `docs/results/local/daylio_prediction_samples.csv` (gitignored).
+
+Then run:
+
+```bash
+python3 tools/daylio_report.py --links docs/results/daylio_links_<stamp>.csv \
+  --samples docs/results/local/daylio_prediction_samples.csv
+python3 tools/verify_results.py
+```
+
+Without the local samples file, `verify_results.py` prints every Daylio table except the re-tune check, and says that check was skipped.
+
 ## JVM unit tests (`app/src/test`)
 
 Selected tests below; `app/src/test` holds more (feature builders, metrics, evaluators, exporters, strategies). Python metric helpers are tested in `tools/tests` (`cd tools && python3 -m unittest discover -s tests`).
@@ -383,7 +585,10 @@ Run with `./gradlew :app:testDebugUnitTest`.
 | **Insights pipeline** (`InsightsPipelineInstrumentedTest`) | Baseline `run` returns predictions, clusters, correlations, and day types (counts sum to the window length, sorted largest first) without writing `experiment_runs`; `runAndLog` inserts three rows with `runLabel = insights-manual` and per-task `featureSchemaVersion` (complex prediction/clustering use schema versions, correlation always `0`); invalid `InsightsInput` (target not after history) throws. |
 | **`DebugDayScreenInstrumentedTest`** | Drives the debug screen against an in-memory database and covers day arrows, creation date, per-day completion, mood, expense entry and delete, rejected input, draft clearing, and the Today entry button. It does not open `DatabaseProvider` or launch `MainActivity`. |
 
-androidTest is a **safety net** for pipeline semantics. Numerical baseline-vs-complex tables: habit prediction (`PredictionEvaluationInstrumentedTest`, Logcat `HabitSenseEval`) and clustering/correlation planted-effect recovery (`ClusteringCorrelationEvaluationInstrumentedTest`, Logcat `HabitSenseEval4`).
+androidTest is a **safety net** for pipeline semantics. Numerical baseline-vs-complex tables come from three tests:
+- habit prediction: `PredictionEvaluationInstrumentedTest`, Logcat `HabitSenseEval`;
+- clustering/correlation planted-effect recovery: `ClusteringCorrelationEvaluationInstrumentedTest`, Logcat `HabitSenseEval4`;
+- the real-data check on one Daylio user: `DaylioEvaluationInstrumentedTest`, Logcat `HabitSenseDaylio`. It checks structure only (no quality gates) and is skipped when the local asset is missing.
 
 ## ViewModels (one per tab)
 

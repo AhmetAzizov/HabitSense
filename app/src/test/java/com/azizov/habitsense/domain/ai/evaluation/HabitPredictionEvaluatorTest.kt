@@ -112,6 +112,45 @@ class HabitPredictionEvaluatorTest {
     }
 
     @Test
+    fun collectSamples_matchesEvaluate_andCarriesDateAndHabit() {
+        // Habit 2 is created on 07-04: no sample for it before that date.
+        val timeline = (1..8).map { index ->
+            val date = "2026-07-0$index"
+            if (index < 4) {
+                day(date, mapOf(1L to (index % 2 == 0)), activeHabitIds = setOf(1L))
+            } else {
+                day(date, mapOf(1L to (index % 3 != 0), 2L to (index % 2 == 1)))
+            }
+        }
+        val predictors = listOf(MovingAverageHabitPredictor(windowDays = 3), HistoricalRateHabitPredictor())
+        val evaluator = HabitPredictionEvaluator()
+
+        val evaluated = evaluator.evaluate(predictors, timeline, habitIds, "2026-07-02")
+        val collected = evaluator.collectSamples(predictors, timeline, habitIds, "2026-07-02")
+
+        assertEquals(evaluated.size, collected.size)
+        evaluated.zip(collected).forEach { (evaluation, samples) ->
+            assertEquals(evaluation.strategyName, samples.strategyName)
+            assertEquals(evaluation.strategyVersion, samples.strategyVersion)
+            assertEquals(evaluation.fallbackDays, samples.fallbackDays)
+            assertEquals(evaluation.metrics, PredictionMetrics.compute(samples.samples))
+
+            // 2 days with only habit 1 (07-02, 07-03), then 5 days with both habits.
+            assertEquals(12, samples.samples.size)
+            assertTrue(samples.samples.none { it.habitId == 2L && it.targetDate < "2026-07-04" })
+            samples.samples.forEach { dated ->
+                val targetDay = timeline.single { it.dateString == dated.targetDate }
+                assertEquals(targetDay.completionFor(dated.habitId), dated.label)
+            }
+            // Order: target date ascending, then habitIds order.
+            assertEquals(
+                samples.samples.sortedWith(compareBy({ it.targetDate }, { habitIds.indexOf(it.habitId) })),
+                samples.samples
+            )
+        }
+    }
+
+    @Test
     fun fallbackDays_countWhenFallbackHabitIdsNonEmpty_butNameUnchanged() {
         val timeline = listOf(
             day("2026-07-01", mapOf(1L to true)),

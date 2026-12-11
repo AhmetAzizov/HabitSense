@@ -1,0 +1,109 @@
+{
+  "label": "re-tuned on Daylio (evaluation only)",
+  "tuneFraction": 0.3,
+  "thresholdSelection": "habit_metrics.choose_threshold (max balanced accuracy, grid 0.05..0.95)",
+  "splitDates": {
+    "tune": [
+      "2019-11-04",
+      "2020-04-10",
+      159
+    ],
+    "evaluation": [
+      "2020-04-11",
+      "2021-04-16",
+      371
+    ]
+  },
+  "predictors": {
+    "HistoricalRate": {
+      "fullSample": {
+        "sampleCount": 2612,
+        "baseRate": 0.5597243491577335,
+        "accuracy": 0.6443338437978561,
+        "balancedAccuracy": 0.6600160590019628,
+        "auc": 0.7762594420983763,
+        "brier": 0.2250649950199737,
+        "predictedCompleteShare": 0.38782542113323126
+      },
+      "deployed": {
+        "sampleCount": 1855,
+        "baseRate": 0.6442048517520216,
+        "accuracy": 0.5606469002695418,
+        "balancedAccuracy": 0.5823443641435273,
+        "auc": 0.6449125142639787,
+        "brier": 0.2744626952527895,
+        "predictedCompleteShare": 0.4485175202156334
+      },
+      "retuned": {
+        "threshold": 0.26,
+        "sampleCount": 1855,
+        "baseRate": 0.6442048517520216,
+        "accuracy": 0.7002695417789757,
+        "balancedAccuracy": 0.6544218333967289,
+        "auc": 0.6449125142639787,
+        "brier": 0.2744626952527895,
+        "predictedCompleteShare": 0.7035040431266847
+      }
+    },
+    "MovingAverage": {
+      "fullSample": {
+        "sampleCount": 2612,
+        "baseRate": 0.5597243491577335,
+        "accuracy": 0.7982388973966309,
+        "balancedAccuracy": 0.7949937548325701,
+        "auc": 0.8718857431749242,
+        "brier": 0.14388123845463827,
+        "predictedCompleteShare": 0.5624042879019908
+      },
+      "deployed": {
+        "sampleCount": 1855,
+        "baseRate": 0.6442048517520216,
+        "accuracy": 0.7536388140161725,
+        "balancedAccuracy": 0.7250126790921769,
+        "auc": 0.8099473817674655,
+        "brier": 0.1707574672756479,
+        "predictedCompleteShare": 0.6641509433962264
+      },
+      "retuned": {
+        "threshold": 0.4,
+        "sampleCount": 1855,
+        "baseRate": 0.6442048517520216,
+        "accuracy": 0.7520215633423181,
+        "balancedAccuracy": 0.6901800431089135,
+        "auc": 0.8099473817674655,
+        "brier": 0.1707574672756479,
+        "predictedCompleteShare": 0.7692722371967655
+      }
+    },
+    "TfliteHabitPredictor": {
+      "fullSample": {
+        "sampleCount": 2612,
+        "baseRate": 0.5597243491577335,
+        "accuracy": 0.7706738131699847,
+        "balancedAccuracy": 0.7803907690477606,
+        "auc": 0.7947427585796705,
+        "brier": 0.24229569562139552,
+        "predictedCompleteShare": 0.45214395099540583
+      },
+      "deployed": {
+        "sampleCount": 1855,
+        "baseRate": 0.6442048517520216,
+        "accuracy": 0.7191374663072776,
+        "balancedAccuracy": 0.7341860022822366,
+        "auc": 0.7638183086091036,
+        "brier": 0.20985969074273728,
+        "predictedCompleteShare": 0.5153638814016173
+      },
+      "retuned": {
+        "threshold": 0.78,
+        "sampleCount": 1855,
+        "baseRate": 0.6442048517520216,
+        "accuracy": 0.7223719676549866,
+        "balancedAccuracy": 0.7350006339546089,
+        "auc": 0.7638183086091036,
+        "brier": 0.20985969074273728,
+        "predictedCompleteShare": 0.5239892183288409
+      }
+    }
+  }
+}

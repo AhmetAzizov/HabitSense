@@ -124,7 +124,82 @@ def report_clustering(name):
         print(f"{s:15s} silhouette={st.mean(sil):.4f}±{sd(sil):.4f} largestShare={st.mean(lls):.4f}{extra}  details_keys={list(items[0][1])}")
 
 
+def report_daylio(runs_name, links_name):
+    """Daylio real-world evaluation (DaylioEvaluationInstrumentedTest). Per-sample data is local-only."""
+    from daylio_report import link_tables, load_csv, print_links, retune
+
+    runs_path = RES / f"{runs_name}.csv"
+    links_path = RES / f"{links_name}.csv"
+    for path in (runs_path, links_path):
+        if not path.exists():
+            raise FileNotFoundError(f"Daylio results file missing: {path} (copy it from the device run)")
+    rows = load(runs_name)
+    print(f"\n######## {runs_name}  rows={len(rows)}  fallbackUsed={sum(r['fallbackUsed']=='true' for r in rows)}")
+
+    print("--- prediction (deployed thresholds)")
+    eval_quality = {}
+    for r in rows:
+        if r["runLabel"] != "daylio-eval":
+            continue
+        q = json.loads(r["qualityMetricsJson"])
+        eval_quality[r["strategyName"]] = q
+        print(
+            f"{r['strategyName']:22s} n={int(q['sampleCount'])} base={q['baseRate']:.4f} auc={q['auc']:.4f} "
+            f"macroAuc={q.get('macroAuc', float('nan')):.4f} brier={q['brier']:.4f} "
+            f"balAcc={q['balancedAccuracy']:.4f} acc={q['accuracy']:.4f} pComplete={q['predictedCompleteShare']:.4f}"
+        )
+        habits = sorted({k.split(".")[0] for k in q if "." in k})
+        for h in habits:
+            auc = q.get(f"{h}.auc")
+            print(
+                f"    {h:12s} n={int(q[f'{h}.sampleCount'])} base={q[f'{h}.baseRate']:.4f} "
+                f"auc={'n/a' if auc is None else f'{auc:.4f}'} brier={q[f'{h}.brier']:.4f} "
+                f"balAcc={q[f'{h}.balancedAccuracy']:.4f}"
+            )
+
+    print("--- clustering")
+    for r in rows:
+        if r["runLabel"] == "daylio-cluster":
+            q = json.loads(r["qualityMetricsJson"])
+            d = json.loads(r["outputSummaryJson"])["details"]
+            extra = f" iterations={d['iterations']} converged={d['converged']}" if "iterations" in d else ""
+            print(f"{r['strategyName']:15s} silhouette={q['silhouette']:.4f} largestShare={q['largestLabelShare']:.4f} "
+                  f"labels={d.get('labelCounts')}{extra}")
+
+    print_links(link_tables(load_csv(links_path)))
+
+    samples_path = RES / "local" / "daylio_prediction_samples.csv"
+    if not samples_path.exists():
+        print("re-tune check skipped (samples are local-only)")
+        return
+    report = retune(load_csv(samples_path))
+    committed = json.loads((Path(__file__).resolve().parent / "reports" / "daylio_threshold_report.json").read_text())
+
+    def assert_close(a, b, tol, where):
+        if isinstance(a, dict):
+            assert a.keys() == b.keys(), f"{where}: keys differ"
+            for k in a:
+                assert_close(a[k], b[k], tol, f"{where}.{k}")
+        elif isinstance(a, list):
+            assert len(a) == len(b), f"{where}: length differs"
+            for i, (x, y) in enumerate(zip(a, b)):
+                assert_close(x, y, tol, f"{where}[{i}]")
+        elif isinstance(a, float) or isinstance(b, float):
+            assert abs(a - b) <= tol, f"{where}: {a} != {b}"
+        else:
+            assert a == b, f"{where}: {a} != {b}"
+
+    assert_close(report, committed, 1e-9, "threshold report")
+    for name, entry in report["predictors"].items():
+        for key in ("sampleCount", "baseRate", "accuracy", "balancedAccuracy", "auc", "brier", "predictedCompleteShare"):
+            assert_close(entry["fullSample"][key], eval_quality[name][key], 1e-4, f"{name} pooled {key}")
+    print("re-tune check OK: threshold report reproduced; pooled metrics match daylio-eval rows")
+    from daylio_report import print_retune
+    print_retune(report)
+
+
 for n in ["experiment_runs_20261123_012022", "experiment_runs_20261123_203155",
           "experiment_runs_independent_20261208_220942", "experiment_runs_scenarios_20261209_210106"]:
     report_prediction(n)
 report_clustering("cluster_correlation_runs_20261210_173015")
+report_daylio("daylio_runs_20261211_125534", "daylio_links_20261211_125534")

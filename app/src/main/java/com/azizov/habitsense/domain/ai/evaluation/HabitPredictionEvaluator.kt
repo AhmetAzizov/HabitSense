@@ -11,13 +11,36 @@ data class PredictorEvaluation(
     val fallbackDays: Int
 )
 
+/** Every sample one predictor produced in a walk-forward run, in target-date then habitIds order. */
+data class PredictorSamples(
+    val strategyName: String,
+    val strategyVersion: String,
+    val samples: List<PredictionSample>,
+    val fallbackDays: Int
+)
+
 class HabitPredictionEvaluator {
     fun evaluate(
         predictors: List<HabitPredictor>,
         dailyDataAscending: List<DailyData>,
         habitIds: List<Long>,
         evaluationStartDate: String
-    ): List<PredictorEvaluation> {
+    ): List<PredictorEvaluation> =
+        collectSamples(predictors, dailyDataAscending, habitIds, evaluationStartDate).map { collected ->
+            PredictorEvaluation(
+                strategyName = collected.strategyName,
+                strategyVersion = collected.strategyVersion,
+                metrics = PredictionMetrics.compute(collected.samples),
+                fallbackDays = collected.fallbackDays
+            )
+        }
+
+    fun collectSamples(
+        predictors: List<HabitPredictor>,
+        dailyDataAscending: List<DailyData>,
+        habitIds: List<Long>,
+        evaluationStartDate: String
+    ): List<PredictorSamples> {
         requireDailyDataSorted(dailyDataAscending)
         require(predictors.isNotEmpty()) { "predictors must not be empty" }
 
@@ -42,17 +65,19 @@ class HabitPredictionEvaluator {
                         samplesByPredictor.getValue(predictor) += PredictionSample(
                             label = actual,
                             probability = prediction.probabilityComplete,
-                            predicted = prediction.predictedComplete
+                            predicted = prediction.predictedComplete,
+                            targetDate = targetDay.dateString,
+                            habitId = habitId
                         )
                     }
                 }
             }
 
         return predictors.map { predictor ->
-            PredictorEvaluation(
+            PredictorSamples(
                 strategyName = predictor.strategyName,
                 strategyVersion = predictor.strategyVersion,
-                metrics = PredictionMetrics.compute(samplesByPredictor.getValue(predictor)),
+                samples = samplesByPredictor.getValue(predictor),
                 fallbackDays = fallbackDays.getValue(predictor)
             )
         }
