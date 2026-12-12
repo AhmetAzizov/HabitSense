@@ -142,21 +142,38 @@ class DebugDayScreenInstrumentedTest {
     }
 
     @Test
+    fun todayButtonReturnsToToday() {
+        setDebugContent()
+        waitForDebugForm()
+
+        compose.onNodeWithTag("debug_jump_today").assertDoesNotExist()
+        compose.onNodeWithTag("debug_previous_day").performClick()
+        compose.onNodeWithTag("debug_previous_day").performClick()
+        compose.waitForIdle()
+        compose.onNodeWithTag("debug_date").assertTextEquals(DateStringUtils.plusDays(today, -2))
+
+        compose.onNodeWithTag("debug_jump_today").performClick()
+        compose.waitForIdle()
+        compose.onNodeWithTag("debug_date").assertTextEquals(today)
+        compose.onNodeWithTag("debug_jump_today").assertDoesNotExist()
+    }
+
+    @Test
     fun habitCreatedTodayIsHiddenYesterday() {
         setDebugContent()
         waitForDebugForm()
 
-        compose.onNodeWithTag("debug_habit_name").performTextReplacement("Read")
-        compose.onNodeWithTag("debug_add_habit").performClick()
+        compose.onNodeWithTag("habit_name").performTextReplacement("Read")
+        compose.onNodeWithTag("add_habit").performClick()
         compose.waitForIdle()
 
         val habitId = runBlocking {
             repository.observeHabits().first().single { it.name == "Read" }.id
         }
         compose.waitUntil(5_000) {
-            compose.onAllNodesWithTag("debug_habit_$habitId").fetchSemanticsNodes().isNotEmpty()
+            compose.onAllNodesWithTag("habit_$habitId").fetchSemanticsNodes().isNotEmpty()
         }
-        compose.onNodeWithTag("debug_habit_$habitId").assertIsOff()
+        compose.onNodeWithTag("habit_$habitId").assertIsOff()
 
         compose.onNodeWithTag("debug_previous_day").performClick()
         compose.waitForIdle()
@@ -183,23 +200,23 @@ class DebugDayScreenInstrumentedTest {
         compose.waitForIdle()
         waitForDebugForm()
 
-        compose.onNodeWithTag("debug_habit_name").performTextReplacement("Walk")
-        compose.onNodeWithTag("debug_add_habit").performClick()
+        compose.onNodeWithTag("habit_name").performTextReplacement("Walk")
+        compose.onNodeWithTag("add_habit").performClick()
         compose.waitForIdle()
 
         val habitId = runBlocking {
             repository.observeHabits().first().single { it.name == "Walk" }.id
         }
         compose.waitUntil(5_000) {
-            compose.onAllNodesWithTag("debug_habit_$habitId").fetchSemanticsNodes().isNotEmpty()
+            compose.onAllNodesWithTag("habit_$habitId").fetchSemanticsNodes().isNotEmpty()
         }
 
         compose.onNodeWithTag("debug_next_day").performClick()
         compose.waitForIdle()
         compose.waitUntil(5_000) {
-            compose.onAllNodesWithTag("debug_habit_$habitId").fetchSemanticsNodes().isNotEmpty()
+            compose.onAllNodesWithTag("habit_$habitId").fetchSemanticsNodes().isNotEmpty()
         }
-        compose.onNodeWithTag("debug_habit_$habitId").assertIsOff()
+        compose.onNodeWithTag("habit_$habitId").assertIsOff()
 
         runBlocking {
             assertEquals(yesterday, repository.observeHabits().first().single().createdAtDateString)
@@ -215,20 +232,20 @@ class DebugDayScreenInstrumentedTest {
         compose.waitForIdle()
         waitForDebugForm()
 
-        compose.onNodeWithTag("debug_habit_name").performTextReplacement("Walk")
-        compose.onNodeWithTag("debug_add_habit").performClick()
+        compose.onNodeWithTag("habit_name").performTextReplacement("Walk")
+        compose.onNodeWithTag("add_habit").performClick()
         compose.waitForIdle()
 
         val habitId = runBlocking {
             repository.observeHabits().first().single { it.name == "Walk" }.id
         }
         compose.waitUntil(5_000) {
-            compose.onAllNodesWithTag("debug_habit_$habitId").fetchSemanticsNodes().isNotEmpty()
+            compose.onAllNodesWithTag("habit_$habitId").fetchSemanticsNodes().isNotEmpty()
         }
 
-        compose.onNodeWithTag("debug_habit_$habitId").performClick()
+        compose.onNodeWithTag("habit_$habitId").performClick()
         compose.waitForIdle()
-        compose.onNodeWithTag("debug_habit_$habitId").assertIsOn()
+        compose.onNodeWithTag("habit_$habitId").assertIsOn()
 
         runBlocking {
             val yesterdayLogs = repository.observeHabitLogs(yesterday, yesterday).first()
@@ -240,13 +257,13 @@ class DebugDayScreenInstrumentedTest {
         compose.onNodeWithTag("debug_next_day").performClick()
         compose.waitForIdle()
         compose.waitUntil(5_000) {
-            compose.onAllNodesWithTag("debug_habit_$habitId").fetchSemanticsNodes().isNotEmpty()
+            compose.onAllNodesWithTag("habit_$habitId").fetchSemanticsNodes().isNotEmpty()
         }
-        compose.onNodeWithTag("debug_habit_$habitId").assertIsOff()
+        compose.onNodeWithTag("habit_$habitId").assertIsOff()
 
-        compose.onNodeWithTag("debug_habit_$habitId").performClick()
+        compose.onNodeWithTag("habit_$habitId").performClick()
         compose.waitForIdle()
-        compose.onNodeWithTag("debug_habit_$habitId").assertIsOn()
+        compose.onNodeWithTag("habit_$habitId").assertIsOn()
 
         runBlocking {
             val todayLogs = repository.observeHabitLogs(today, today).first()
@@ -256,9 +273,9 @@ class DebugDayScreenInstrumentedTest {
             assertTrue(yesterdayLogs[0].completed)
         }
 
-        compose.onNodeWithTag("debug_habit_$habitId").performClick()
+        compose.onNodeWithTag("habit_$habitId").performClick()
         compose.waitForIdle()
-        compose.onNodeWithTag("debug_habit_$habitId").assertIsOff()
+        compose.onNodeWithTag("habit_$habitId").assertIsOff()
 
         runBlocking {
             val todayLogs = repository.observeHabitLogs(today, today).first()
@@ -310,12 +327,12 @@ class DebugDayScreenInstrumentedTest {
         compose.waitForIdle()
         waitForDebugForm()
 
-        compose.onNodeWithTag("debug_expense_amount").performScrollTo()
-        compose.onNodeWithTag("debug_expense_amount").performTextReplacement("12,50")
-        compose.onNodeWithTag("debug_expense_note").performScrollTo()
-        compose.onNodeWithTag("debug_expense_note").performTextReplacement("coffee")
-        compose.onNodeWithTag("debug_save_expense").performScrollTo()
-        compose.onNodeWithTag("debug_save_expense").performClick()
+        compose.onNodeWithTag("expense_amount").performScrollTo()
+        compose.onNodeWithTag("expense_amount").performTextReplacement("12,50")
+        compose.onNodeWithTag("expense_note").performScrollTo()
+        compose.onNodeWithTag("expense_note").performTextReplacement("coffee")
+        compose.onNodeWithTag("save_expense").performScrollTo()
+        compose.onNodeWithTag("save_expense").performClick()
         compose.waitForIdle()
         compose.waitUntil(5_000) {
             compose.onAllNodesWithContentDescription("Delete expense").fetchSemanticsNodes().isNotEmpty()
@@ -351,8 +368,8 @@ class DebugDayScreenInstrumentedTest {
         waitForDebugForm()
 
         compose.onNodeWithTag("debug_created_on").performTextReplacement("2026-13-40")
-        compose.onNodeWithTag("debug_habit_name").performTextReplacement("Read")
-        compose.onNodeWithTag("debug_add_habit").performClick()
+        compose.onNodeWithTag("habit_name").performTextReplacement("Read")
+        compose.onNodeWithTag("add_habit").performClick()
         compose.waitForIdle()
 
         compose.onNodeWithText("Use YYYY-MM-DD").assertExists()
@@ -367,8 +384,8 @@ class DebugDayScreenInstrumentedTest {
         setDebugContent()
         waitForDebugForm()
 
-        compose.onNodeWithTag("debug_habit_name").performTextReplacement("   ")
-        compose.onNodeWithTag("debug_add_habit").performClick()
+        compose.onNodeWithTag("habit_name").performTextReplacement("   ")
+        compose.onNodeWithTag("add_habit").performClick()
         compose.waitForIdle()
 
         compose.onNodeWithText("Habit name must not be blank").assertExists()
@@ -383,9 +400,9 @@ class DebugDayScreenInstrumentedTest {
         setDebugContent()
         waitForDebugForm()
 
-        compose.onNodeWithTag("debug_habit_name").performTextReplacement("Read")
-        compose.onNodeWithTag("debug_expense_amount").performTextReplacement("8")
-        compose.onNodeWithTag("debug_expense_note").performTextReplacement("x")
+        compose.onNodeWithTag("habit_name").performTextReplacement("Read")
+        compose.onNodeWithTag("expense_amount").performTextReplacement("8")
+        compose.onNodeWithTag("expense_note").performTextReplacement("x")
         compose.onNodeWithTag("debug_next_day").performClick()
         compose.waitForIdle()
         waitForDebugForm()
@@ -394,9 +411,9 @@ class DebugDayScreenInstrumentedTest {
         compose.onNodeWithTag("debug_created_on").assert(
             SemanticsMatcher.expectValue(SemanticsProperties.EditableText, AnnotatedString(tomorrow)),
         )
-        compose.onNodeWithTag("debug_habit_name").assert(emptyEditableText())
-        compose.onNodeWithTag("debug_expense_amount").assert(emptyEditableText())
-        compose.onNodeWithTag("debug_expense_note").assert(emptyEditableText())
+        compose.onNodeWithTag("habit_name").assert(emptyEditableText())
+        compose.onNodeWithTag("expense_amount").assert(emptyEditableText())
+        compose.onNodeWithTag("expense_note").assert(emptyEditableText())
 
         runBlocking {
             assertTrue(repository.observeHabits().first().isEmpty())
@@ -410,8 +427,8 @@ class DebugDayScreenInstrumentedTest {
         waitForDebugForm()
 
         compose.onNodeWithTag("debug_created_on").performTextReplacement(tomorrow)
-        compose.onNodeWithTag("debug_habit_name").performTextReplacement("Later")
-        compose.onNodeWithTag("debug_add_habit").performClick()
+        compose.onNodeWithTag("habit_name").performTextReplacement("Later")
+        compose.onNodeWithTag("add_habit").performClick()
         compose.waitForIdle()
 
         compose.waitUntil(5_000) {
@@ -430,7 +447,7 @@ class DebugDayScreenInstrumentedTest {
             repository.observeHabits().first().single { it.name == "Later" }.id
         }
         compose.waitUntil(5_000) {
-            compose.onAllNodesWithTag("debug_habit_$habitId").fetchSemanticsNodes().isNotEmpty()
+            compose.onAllNodesWithTag("habit_$habitId").fetchSemanticsNodes().isNotEmpty()
         }
     }
 

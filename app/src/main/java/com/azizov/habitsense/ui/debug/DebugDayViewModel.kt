@@ -11,6 +11,9 @@ import androidx.lifecycle.viewmodel.viewModelFactory
 import com.azizov.habitsense.HabitSenseApplication
 import com.azizov.habitsense.data.repository.DailyDataRepository
 import com.azizov.habitsense.domain.util.DateStringUtils
+import com.azizov.habitsense.ui.common.DayExpenseItem
+import com.azizov.habitsense.ui.common.DayHabitItem
+import com.azizov.habitsense.ui.common.dayLabel
 import java.time.LocalDate
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.catch
@@ -18,15 +21,13 @@ import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.launch
 
-data class DebugHabitItem(val habitId: Long, val name: String, val completed: Boolean)
-
-data class DebugExpenseItem(val id: Long, val amount: Double, val note: String?)
-
 data class DebugDayState(
     val dateString: String = "",
-    val habits: List<DebugHabitItem> = emptyList(),
+    val dateLabel: String = "",
+    val isToday: Boolean = true,
+    val habits: List<DayHabitItem> = emptyList(),
     val mood: Int? = null,
-    val expenses: List<DebugExpenseItem> = emptyList(),
+    val expenses: List<DayExpenseItem> = emptyList(),
     val habitNameDraft: String = "",
     val habitNameError: String? = null,
     val habitCreatedAtDraft: String = "",
@@ -43,6 +44,8 @@ sealed class DebugDayEvent {
     data object PreviousDay : DebugDayEvent()
 
     data object NextDay : DebugDayEvent()
+
+    data object JumpToToday : DebugDayEvent()
 
     data class UpdateHabitNameDraft(val name: String) : DebugDayEvent()
 
@@ -66,9 +69,9 @@ sealed class DebugDayEvent {
 }
 
 private data class DebugDayContent(
-    val habits: List<DebugHabitItem>,
+    val habits: List<DayHabitItem>,
     val mood: Int?,
-    val expenses: List<DebugExpenseItem>,
+    val expenses: List<DayExpenseItem>,
 )
 
 class DebugDayViewModel(
@@ -81,9 +84,7 @@ class DebugDayViewModel(
     private var observeJob: Job? = null
 
     init {
-        val today = DateStringUtils.format(LocalDate.now())
-        state = state.copy(dateString = today, habitCreatedAtDraft = today)
-        observe(today)
+        showDay(DateStringUtils.format(LocalDate.now()))
     }
 
     private fun observe(dateString: String) {
@@ -99,9 +100,9 @@ class DebugDayViewModel(
                 DebugDayContent(
                     habits = habits
                         .filter { it.createdAtDateString <= dateString }
-                        .map { DebugHabitItem(it.id, it.name, completedById[it.id] ?: false) },
+                        .map { DayHabitItem(it.id, it.name, completedById[it.id] ?: false) },
                     mood = moods.firstOrNull()?.mood,
-                    expenses = expenses.sortedBy { it.id }.map { DebugExpenseItem(it.id, it.amount, it.note) },
+                    expenses = expenses.sortedBy { it.id }.map { DayExpenseItem(it.id, it.amount, it.note) },
                 )
             }
                 .catch { e ->
@@ -121,6 +122,8 @@ class DebugDayViewModel(
     private fun showDay(dateString: String) {
         state = state.copy(
             dateString = dateString,
+            dateLabel = dayLabel(dateString),
+            isToday = dateString == DateStringUtils.format(LocalDate.now()),
             habits = emptyList(),
             mood = null,
             expenses = emptyList(),
@@ -144,6 +147,11 @@ class DebugDayViewModel(
 
             DebugDayEvent.NextDay ->
                 showDay(DateStringUtils.plusDays(state.dateString, 1))
+
+            DebugDayEvent.JumpToToday -> {
+                val today = DateStringUtils.format(LocalDate.now())
+                if (today != state.dateString) showDay(today)
+            }
 
             is DebugDayEvent.UpdateHabitNameDraft -> {
                 state = state.copy(habitNameDraft = event.name, habitNameError = null)

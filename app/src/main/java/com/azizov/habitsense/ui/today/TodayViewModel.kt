@@ -11,6 +11,9 @@ import androidx.lifecycle.viewmodel.viewModelFactory
 import com.azizov.habitsense.HabitSenseApplication
 import com.azizov.habitsense.data.repository.DailyDataRepository
 import com.azizov.habitsense.domain.util.DateStringUtils
+import com.azizov.habitsense.ui.common.DayExpenseItem
+import com.azizov.habitsense.ui.common.DayHabitItem
+import com.azizov.habitsense.ui.common.dayLabel
 import java.time.LocalDate
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.catch
@@ -18,15 +21,12 @@ import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.launch
 
-data class TodayHabitItem(val habitId: Long, val name: String, val completed: Boolean)
-
-data class TodayExpenseItem(val id: Long, val amount: Double, val note: String?)
-
 data class TodayState(
     val dateString: String = "",
-    val habits: List<TodayHabitItem> = emptyList(),
+    val dateLabel: String = "",
+    val habits: List<DayHabitItem> = emptyList(),
     val mood: Int? = null,
-    val expenses: List<TodayExpenseItem> = emptyList(),
+    val expenses: List<DayExpenseItem> = emptyList(),
     val habitNameDraft: String = "",
     val habitNameError: String? = null,
     val expenseAmountDraft: String = "",
@@ -60,9 +60,9 @@ sealed class TodayEvent {
 }
 
 private data class TodayContent(
-    val habits: List<TodayHabitItem>,
+    val habits: List<DayHabitItem>,
     val mood: Int?,
-    val expenses: List<TodayExpenseItem>,
+    val expenses: List<DayExpenseItem>,
 )
 
 class TodayViewModel(
@@ -76,7 +76,7 @@ class TodayViewModel(
 
     init {
         val today = DateStringUtils.format(LocalDate.now())
-        state = state.copy(dateString = today)
+        state = state.copy(dateString = today, dateLabel = dayLabel(today))
         observe(today)
     }
 
@@ -93,9 +93,9 @@ class TodayViewModel(
                 TodayContent(
                     habits = habits
                         .filter { it.createdAtDateString <= dateString }
-                        .map { TodayHabitItem(it.id, it.name, completedById[it.id] ?: false) },
+                        .map { DayHabitItem(it.id, it.name, completedById[it.id] ?: false) },
                     mood = moods.firstOrNull()?.mood,
-                    expenses = expenses.sortedBy { it.id }.map { TodayExpenseItem(it.id, it.amount, it.note) },
+                    expenses = expenses.sortedBy { it.id }.map { DayExpenseItem(it.id, it.amount, it.note) },
                 )
             }
                 .catch { e ->
@@ -202,6 +202,7 @@ class TodayViewModel(
                 if (today == state.dateString) return
                 state = state.copy(
                     dateString = today,
+                    dateLabel = dayLabel(today),
                     habits = emptyList(),
                     mood = null,
                     expenses = emptyList(),
