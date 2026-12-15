@@ -324,6 +324,13 @@ These scenarios are defined inside this test and are **not base-rate matched**: 
 - **Spearman** (v2.1, Fisher *z* on |ρ| with variance correction `1.06/(n−3)`, two-sided normal approximation): effect detected when coefficient has the expected sign and `pValue < 0.05`.
 - **Apriori** (default thresholds): rule items match the expected pair in either direction (`mood_high`↔`habit_*_done`, `mood_low`↔`habit_*_miss`, or `mood_low`↔`spend_high` / `mood_high`↔`spend_low`).
 
+**Where the Apriori thresholds come from.** The defaults (`AprioriCorrelationAnalyzer`: support 0.15, confidence 0.6, lift 1.1) are conventional round values chosen when the analyzer was written. They are not taken from a specific reference, and they were not tuned on any result:
+- support 0.15 and confidence 0.6 are in the first version (`ac9a85f`, 2026-08-23), months before any evaluation existed;
+- lift ≥ 1.1 was added in `86c951c` (2026-11-27) to keep only positive associations, three days before the planted-effect evaluation (`2a30baa`, 2026-11-30);
+- none of them has changed since, so the synthetic, Daylio and device-data results all use values fixed before those results were seen.
+
+They do shape what Apriori can find. Support 0.15 is what blocks mood rules on Daylio (`mood_low` is on about 8% of days), and lift 1.1 limits MOOD_COMPLETION on synthetic data (see below).
+
 In the `full` scenario, summary lines are **detection rates**. In a control scenario, the switched-off effect’s line is a **false-detection rate** (e.g. `LOW_MOOD_SPEND seeds=0/10` under `no-low-mood-spend`).
 
 **Clustering quality** (Heuristic + K-Means, `full` only): mean silhouette in the shared standardized 4-D space (`ClusteringFeatureBuilder.buildStandardized`), label shares, largest label share; K-Means iterations and convergence from `outputSummaryJson`.
@@ -349,6 +356,11 @@ Export: timestamped `Downloads/HabitSense/cluster_correlation_runs_<yyyyMMdd_HHm
 | AprioriRuleMining | 8/40 | 7/10 | 1/40 (control) | 0/10 (control) | — | — |
 | HeuristicRules | — | — | — | — | 0.1076 ± 0.0273 | 0.6014 |
 | KMeans | — | — | — | — | 0.2767 ± 0.0133 | 0.3614 (converged 10/10, mean 9.4 iter) |
+
+**Reading the table.**
+- **MOOD_COMPLETION is counted per habit: 40 = 4 habits × 10 seeds.** The planted effect is small for each habit. Each habit's logit moves by 0.34–0.56 (`moodLinkedCompletionStrength` 0.45 × a per-habit factor of 0.75–1.25) between mood 3 and mood 5, so 0.17–0.28 per mood point. At the ~82% completion rate that the streak bonus produces, that is about 2.5–4 percentage points per mood point, which works out to a Spearman ρ of only about 0.07–0.11 between mood and one habit. Each habit has about 275–310 days with a mood (habits start 14 days apart, and mood is logged on 85% of days). At that sample size, p < 0.05 needs ρ above about 0.12, so the expected effect sits at the significance boundary, and detecting it on 17 of 40 habit-seeds is what an effect this size should give. It is a weak effect, not a failing method.
+- **Apriori finds fewer (8/40) because its thresholds cut where the effect lives.** `mood_high → habit_done` needs lift ≥ 1.1, meaning completion on high-mood days ≥ 1.1 × the habit's base rate; at a base rate near 0.82 that is ≥ 0.90, which the planted effect reaches only for some habits. The other direction, `mood_low → habit_miss`, fails on support: `mood_low` (mood ≤ 2) is on about a third of days and misses on about a fifth, so the pair covers roughly 0.06–0.08 of days, under the 0.15 minimum. Spearman uses every mood level and has no support floor, which is why it detects more.
+- **Silhouette favours K-Means by design.** Silhouette is computed with Euclidean distance in the same standardized 4-D space (`ClusteringFeatureBuilder.buildStandardized`) in which K-Means minimizes within-cluster distance. K-Means is therefore optimizing almost the quantity it is scored on. The heuristic rules assign product labels from thresholds on raw mood, spend and completion, and were never built to make days compact in that space. A higher K-Means silhouette, on synthetic data, Daylio and the device data alike, shows that K-Means produces more compact groups in feature space. It does not show that its groups are more meaningful or more useful than the heuristic's labelled day types, which silhouette does not measure.
 
 **Latency, all six methods** (warm, 200 timed runs each: 20 per seed × seeds 101–110, after 5 warm-up calls; same device). Prediction rows come from `experiment_runs_scenarios_20261209_210106.csv` (`full`), clustering and correlation rows from `cluster_correlation_runs_20261210_173015.csv`. Compare baseline vs complex within a task only; the tasks do different amounts of work per call.
 
@@ -471,7 +483,7 @@ Per habit (HR = HistoricalRate, MA = MovingAverage):
 **Interpretation.**
 - **Zero-variance expense columns are already handled.** `ClusteringFeatureBuilder.buildStandardized` maps a column with SD 0 to all 0, so there are no NaNs and no code change was needed.
 - **Both methods effectively cluster in 2-D.** The remaining features are mood (5 values) and completion rate (a few values with 4–5 habits), so days collapse onto a coarse grid of a few dozen points. That grid is part of why both silhouettes are higher than on synthetic data (0.11 / 0.28). Compare the methods only within this dataset.
-- **K-Means still leads.** It beats the heuristic, as on synthetic data, but by much less (0.03 vs 0.17).
+- **K-Means still leads.** It beats the heuristic, as on synthetic data, but by much less (0.03 vs 0.17). Silhouette favours K-Means by design, so this is about compactness, not usefulness (see [Evaluation (clustering and correlation)](#evaluation-clustering-and-correlation)).
 - **On this data, "StressedSpendingDay" means a low-mood day.** The heuristic rule is `mood <= 2 || high spend`. With no expenses, `SpendThreshold` is 0 and no day is high spend. The 43 days are exactly the mood 1–2 days (21 + 22), so the label name is misleading here. The product label is left as it is.
 
 ### Correlation on Daylio
@@ -650,7 +662,7 @@ Per habit (HR = HistoricalRate, MA = MovingAverage):
 | KMeans | 0.4121 | 0.343 | 35 / 30 / 21 / 16; converged in 9 iterations |
 
 **Interpretation.**
-- **K-Means leads clearly** (0.41 vs 0.15), a gap close to the synthetic one (0.28 vs 0.11) and much larger than on Daylio (0.41 vs 0.38). With expenses all four features vary, so this is the only non-synthetic case where clustering uses the full feature space. Silhouette measures how well the days separate, not whether the entered values are accurate, so back-filling limits what the clusters mean more than the comparison between the two methods.
+- **K-Means leads clearly** (0.41 vs 0.15), a gap close to the synthetic one (0.28 vs 0.11) and much larger than on Daylio (0.41 vs 0.38). With expenses all four features vary, so this is the only non-synthetic case where clustering uses the full feature space. As everywhere, silhouette favours K-Means by design (see [Evaluation (clustering and correlation)](#evaluation-clustering-and-correlation)). Silhouette measures how well the days separate, not whether the entered values are accurate, so back-filling limits what the clusters mean more than the comparison between the two methods.
 - **"StressedSpendingDay" is mostly a spending label here.** High spend means above the run's median daily total, so by construction about half the days qualify, and any such day gets the label whatever the mood. That is why it covers 52% of days. The label rule is unchanged in the product.
 
 #### Correlation on device data
