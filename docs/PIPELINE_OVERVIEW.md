@@ -1,7 +1,7 @@
 # HabitSense — how data and AI fit together
 
 > **How to use this doc.** This is a working engineering note, kept in sync with the code, not a citable source.
-> - **Numbers:** every result table was checked against its source file on 2026-12-09 (the Daylio tables on 2026-12-11): the device tables against the CSVs in `docs/results/` with `tools/verify_results.py`, and the threshold tables against the JSON reports in `tools/reports/`. In the thesis, cite the source file, not this doc. If a number here disagrees with its file, the file wins.
+> - **Numbers:** every result table was checked against its source file on 2026-12-09 (the Daylio tables on 2026-12-11, the device-data tables on 2026-12-14): the device tables against the CSVs in `docs/results/` with `tools/verify_results.py`, and the threshold tables against the JSON reports in `tools/reports/`. In the thesis, cite the source file, not this doc. If a number here disagrees with its file, the file wins.
 > - **Inferences:** sentences marked "likely", "apparently" or "an inference" are hypotheses. Keep them labelled as hypotheses in the thesis.
 > - **Statistical background:** claims such as Brier being minimized by the base rate for i.i.d. outcomes, the Fisher z correction, or AUC being threshold-free are standard results stated without sources. Cite literature for them, not this doc.
 > - **Design rationale:** sections like "Why the app keeps MovingAverage at 0.5" record the author's decisions. They are arguments to defend, not findings.
@@ -300,7 +300,7 @@ Each run copies one timestamped CSV with all scenarios to the phone at `Download
 adb pull /sdcard/Android/data/com.azizov.habitsense/files/experiment_exports/experiment_runs_scenarios.csv ~/Downloads/
 ```
 
-**Archived result CSVs.** Every CSV named in this doc is copied from the phone into `docs/results/`: the four `experiment_runs_*` files above, `cluster_correlation_runs_20261210_173015.csv`, and the Daylio aggregates `daylio_runs_20261211_125534.csv` and `daylio_links_20261211_125534.csv`. The Daylio per-sample CSV stays in the gitignored `docs/results/local/`; see [Real-world evaluation](#real-world-evaluation-daylio-2026-12-11). `python3 tools/verify_results.py` recomputes every table in this doc from that folder (means ± sample SD, seed wins, base rates, predicted-complete shares, latency medians, detection counts, silhouettes). All numbers in this doc were checked against it on 2026-12-09. After a new device run, copy its CSV into `docs/results/`, add the file name to the list at the bottom of the script, and compare before updating a table.
+**Archived result CSVs.** Every CSV named in this doc is copied from the phone into `docs/results/`: the four `experiment_runs_*` files above, `cluster_correlation_runs_20261210_173015.csv`, the Daylio aggregates `daylio_runs_20261211_125534.csv` and `daylio_links_20261211_125534.csv`, and the device-data aggregates `device_runs_20261212_220241.csv` and `device_links_20261212_220241.csv`. The per-sample CSVs stay in the gitignored `docs/results/local/`; see [Real-world evaluation](#real-world-evaluation-daylio-2026-12-11) and [Real-world evaluation (this phone's data)](#real-world-evaluation-this-phones-data). For both real-data runs the script also re-runs the threshold re-tune from the local per-sample CSV and asserts it reproduces the committed `tools/reports/<dataset>_threshold_report.json` and the pooled `<dataset>-eval` metrics (skipped when the local file is missing). `python3 tools/verify_results.py` recomputes every table in this doc from that folder (means ± sample SD, seed wins, base rates, predicted-complete shares, latency medians, detection counts, silhouettes). All numbers in this doc were checked against it on 2026-12-09 (Daylio on 2026-12-11, device data on 2026-12-14). After a new device run, copy its CSV into `docs/results/`, add the file name to the list at the bottom of the script, and compare before updating a table.
 
 `StrategyExecutor` records **runtime and memory** per run; the harness records **prediction quality**. They complement each other.
 
@@ -431,7 +431,7 @@ Per habit (HR = HistoricalRate, MA = MovingAverage):
 | reading | 0.419 | 0.8055 / 0.8898 / 0.8129 | 0.1283 / 0.2954 | 0.8241 / 0.8118 |
 | cleaning | 0.358 | 0.7797 / 0.8244 / 0.6636 | 0.1680 / 0.3385 | 0.7447 / 0.6924 |
 
-**Thresholds re-tuned on Daylio (evaluation only).** `tools/daylio_report.py` reads the local samples CSV and picks each predictor's threshold with `habit_metrics.choose_threshold`, the function that chose TFLite's 0.79. It tunes on the first 30% of target dates (2019-11-04..2020-04-10, 159 days) and scores on the remaining 70% (2020-04-11..2021-04-16, 371 days, base rate 0.644). The re-tuned thresholds are not written to the model metadata or the app.
+**Thresholds re-tuned on Daylio (evaluation only).** `tools/real_data_report.py` (default `--dataset daylio`; `--dataset device` runs it on the phone export) reads the local samples CSV and picks each predictor's threshold with `habit_metrics.choose_threshold`, the function that chose TFLite's 0.79. It tunes on the first 30% of target dates (2019-11-04..2020-04-10, 159 days) and scores on the remaining 70% (2020-04-11..2021-04-16, 371 days, base rate 0.644). The re-tuned thresholds are not written to the model metadata or the app.
 
 | Predictor | Row (last 70% of dates) | Threshold | AUC | Brier | Balanced acc. | Accuracy | Predicted-complete share |
 |---|---|---|---|---|---|---|---|
@@ -555,12 +555,178 @@ Then copy files from the phone's `Downloads/HabitSense`:
 Then run:
 
 ```bash
-python3 tools/daylio_report.py --links docs/results/daylio_links_<stamp>.csv \
+python3 tools/real_data_report.py --links docs/results/daylio_links_<stamp>.csv \
   --samples docs/results/local/daylio_prediction_samples.csv
 python3 tools/verify_results.py
 ```
 
 Without the local samples file, `verify_results.py` prints every Daylio table except the re-tune check, and says that check was skipped.
+
+## Real-world evaluation (this phone's data)
+
+**Why, and how much weight it carries.** A small case study for the evaluation chapter, not evidence. The data is the author's own HabitSense log: the author is the user. It has expenses (unlike Daylio), so all six methods run end to end on data entered through the app itself. It is evaluation only: same six methods, same deployed thresholds, nothing retrained.
+
+**Most days were back-filled, not logged on the day.** Because of time constraints, the author entered every day from 2026-09-01 to 2026-11-27 (88 of 102 days) afterwards through the debug day screen; only the last 14 days, 2026-11-28..2026-12-11, were logged on the day. Nothing in the export records when a day was entered, so this split rests on the author's statement. The 14 days are too few for a separate on-the-day check (n = 14), so every result below runs over all 102 days and is dominated by back-filled ones. Retrospective entry means recall bias cannot be ruled out, and a day's mood may have been set with that day's habits in view, which can create or strengthen mood ↔ habit links. The results below therefore describe this one dataset and are not used as evidence for or against the methods. The real-world evidence comes from [Daylio](#real-world-evaluation-daylio-2026-12-11), logged in the moment, and the controlled evidence from the [planted-effect ablations](#planted-effect-ablations-base-rate-matched-2026-12-09).
+
+**How it works (export, then test).** Instrumented tests must not open `habitsense.db`, so the data leaves the app as a file first:
+1. **Export.** In a debuggable build, Insights → **Export device data** (`InsightsEvent.ExportDeviceData`, under **Log thesis run**). `data/export/DeviceDataExporter` reads earliest day (`getEarliestDateString()`) to yesterday through the repository and writes `device_data.csv` and `device_data_summary.json` to the app's external files dir (`device_exports/`, overwritten each time), plus timestamped copies in `Downloads/HabitSense`. It runs no analytics and writes no `experiment_runs` rows; the selected Insights range and mode do not matter.
+2. **Copy into the project.** `adb pull` the export into the gitignored `app/src/androidTest/assets/device/`, as the Daylio test reads `assets/daylio/`. Either the fixed-name pair from `device_exports/` or exactly one timestamped pair from `Downloads/HabitSense` (`device_data_<stamp>.csv` + `device_data_summary_<stamp>.json`) works; more than one timestamped pair fails the test. The frozen file in the project, not whatever is on the phone, is the input to every rerun.
+3. **Evaluate.** `DeviceDataEvaluationInstrumentedTest` (Logcat `HabitSenseDevice`) reads that asset, loads it into in-memory Room through the repository, and checks that the reloaded `DailyData` matches the export's fingerprint before running anything. It is skipped when the asset is missing.
+
+**Format** (`data/export/DeviceDataCsv.kt`, format version 1, JVM-tested in `DeviceDataCsvTest`): one row per calendar day, contiguous.
+
+| Column | Meaning |
+|---|---|
+| `date` | `YYYY-MM-DD` |
+| `has_log` | 1 if the day has any `habit_logs` row, a mood or an expense. Separates "logged, not done" from days the app was not used, since an active habit with no log counts as missed |
+| `mood` | 1..5 or empty |
+| `expense_count`, `expense_total`, `expense_amounts` | amounts in insertion order, `;`-separated |
+| one column per habit | empty before `createdAtDateString`, else 1 (done) or 0 (missed or no log). Habits created after the last day are left out. Names have commas, quotes and line breaks replaced by spaces; duplicates get ` (2)` |
+
+The summary JSON holds counts and a SHA-256 `fingerprint` over what the strategies see (per day: date, mood, expense count, expense total to 6 decimals, each habit's `completionFor` by column position). Habit ids change on reload, so ids are not exported.
+
+**Test.** `DeviceDataEvaluationInstrumentedTest` uses the same steps as the Daylio test, which now live in `androidTest/support/RealDataEvaluation.kt` (prediction walk-forward from day 8, clustering quality, correlation on full / half1 / half2). It writes 11 rows (`device-eval` ×3, `device-cluster` ×2, `device-corr-<window>` ×6) and exports `device_runs`, `device_prediction_samples` and `device_links`. Spearman pairs with `expense_total` / `expense_count` are exported when the data has expenses (the Daylio output is unchanged: its links CSV and all non-timing columns of its runs CSV reproduce the archived files exactly). Checks are structural only: more than 14 days, matching fingerprint, equal sample counts, no fallbacks, metrics and silhouettes in range.
+
+**Privacy and sharing.** The repo will be shared, so the raw export stays out of git (the asset folder is gitignored, like Daylio's), and so does the per-sample CSV (`docs/results/local/`). Commit only `device_runs`, `device_links` and the summary JSON (counts and fingerprint, no daily values) to `docs/results/`, plus `tools/reports/device_threshold_report.json`: they pin the results to one exact dataset without revealing it. An examiner who needs to rerun gets the CSV separately and drops it into the asset folder; the fingerprint check confirms it is the same data.
+
+**Caveats to report.** One user, who is the author. Every day up to 2026-11-27 (88 of 102) was back-filled through the debug day screen; only 2026-11-28..2026-12-11 (14 days) were logged on the day (see above). Days without any log count every active habit as missed; `has_log` allows a sensitivity check on logged days only (join the per-sample CSV on `targetDate`).
+
+### Results (2026-12-12 run)
+
+Case study only: every number below describes one mostly back-filled dataset (see **Why** above), and the interpretations say what the data shows, not what it proves.
+
+**Data.** One export (`device_data_summary_20261212_212156.json`, fingerprint `309464c0…`): 2026-09-01..2026-12-11, 102 contiguous days, every day with an entry (`has_log` = 1 on all 102, as expected when 88 of them were back-filled, so the logged-days-only check cannot change anything). Mood on 100 days (1: 1, 2: 7, 3: 23, 4: 42, 5: 27; mean 3.87), 91 expenses on 84 days. Halves for the split-half checks: 2026-09-01..2026-10-21 and 2026-10-22..2026-12-11 (51 days each).
+
+| Habit | Created | Samples (from 2026-09-08) | Base rate | Done after a done day | Done after a missed day |
+|---|---|---|---|---|---|
+| gym | 2026-09-01 | 95 | 0.579 | 0.36 | 0.88 |
+| sleep early | 2026-10-01 | 72 | 0.583 | 0.55 | 0.62 |
+| studying | 2026-11-01 | 41 | 0.707 | 0.62 | 0.91 |
+
+The last two columns are transition rates over all days from creation. They come from the local export and cannot be recomputed from the committed files. Unlike Daylio, the data has no drift: mood is 3.88 vs 3.86 in the two halves, and gym and sleep early keep about the same rate in both halves.
+
+#### Habit prediction on device data
+
+Walk-forward from 2026-09-08, 208 habit-day samples, base rate 0.606, no fallback days. Thresholds as deployed: HistoricalRate and MovingAverage 0.5, TFLite 0.79 (`predictedComplete` equals `probability >= threshold` on all 208 samples of each predictor).
+
+| Predictor | AUC (pooled) | Macro AUC (3 habits) | Brier | Balanced acc. | Accuracy | Predicted-complete share |
+|---|---|---|---|---|---|---|
+| HistoricalRate | 0.3657 | 0.2141 | **0.2528** | **0.4960** | **0.6010** | 0.995 |
+| MovingAverage | **0.3888** | **0.3287** | 0.2709 | 0.4667 | 0.5577 | 0.923 |
+| TFLite | 0.2865 | 0.2693 | 0.3006 | 0.3373 | 0.3029 | 0.303 |
+
+Per habit (HR = HistoricalRate, MA = MovingAverage):
+
+| Habit | Base rate | AUC HR / MA / TFLite | Brier MA / TFLite | Balanced acc. MA / TFLite |
+|---|---|---|---|---|
+| gym | 0.579 | 0.2473 / 0.3566 / 0.1982 | 0.2737 / 0.3150 | 0.4739 / 0.2841 |
+| sleep early | 0.583 | 0.2413 / 0.3206 / 0.3627 | 0.2841 / 0.3006 | 0.4286 / 0.3976 |
+| studying | 0.707 | 0.1537 / 0.3089 / 0.2471 | 0.2412 / 0.2672 | 0.5000 / 0.2974 |
+
+**Thresholds re-tuned on device data (evaluation only).** The tables above use the deployed thresholds; this is a secondary check of whether a per-user threshold would help. `tools/real_data_report.py --dataset device` tunes on the first 30% of target dates (2026-09-08..2026-10-05, 28 days) and scores on the rest (2026-10-06..2026-12-11, 67 days, base rate 0.606). Source: `tools/reports/device_threshold_report.json`.
+
+| Predictor | Row (last 70% of dates) | Threshold | AUC | Brier | Balanced acc. | Accuracy | Predicted-complete share |
+|---|---|---|---|---|---|---|---|
+| HistoricalRate | deployed | 0.50 | 0.3717 | 0.2475 | 0.5000 | 0.6057 | 1.000 |
+| HistoricalRate | re-tuned | 0.33 | 0.3717 | 0.2475 | 0.5000 | 0.6057 | 1.000 |
+| MovingAverage | deployed | 0.50 | 0.4082 | 0.2662 | 0.4699 | 0.5600 | 0.920 |
+| MovingAverage | re-tuned | 0.33 | 0.4082 | 0.2662 | 0.4953 | 0.6000 | 0.994 |
+| TFLite | deployed | 0.79 | 0.3089 | 0.2995 | 0.3480 | 0.3143 | 0.309 |
+| TFLite | re-tuned | 0.50 | 0.3089 | 0.2995 | 0.5025 | 0.6057 | 0.989 |
+
+**Interpretation.**
+- **Every predictor ranks below chance on this dataset, and the pattern in the data explains why.** The habits alternate instead of running in streaks: gym is done on 88% of days after a missed day and on 36% after a done day, and the longest run of done days is 3. All three predictors assume persistence (a habit done recently is likely tomorrow), so on anti-persistent habits their ranking is inverted and AUC falls below 0.5, not just to 0.5. In the local samples the predicted probability is lower on days the habit was done than on missed days: TFLite 0.69 vs 0.77, MovingAverage 0.59 vs 0.64 (an inference from the local per-sample CSV, not recomputable from committed files). Whether the alternation is the user's real behaviour or comes from reconstructing the days afterwards cannot be told from mostly back-filled data.
+- **TFLite is hit hardest.** It has the lowest pooled AUC (0.287) and the worst Brier (0.301). The [planted-effect ablations](#planted-effect-ablations-base-rate-matched-2026-12-09) show its lead on synthetic data comes almost entirely from the streak effect, so a model that learned "streaks continue" should be the most wrong on habits that alternate. This dataset is consistent with that; the evidence for it is the ablation, not this case. Its outputs also stay high (mean 0.72 against a base rate of 0.61), as on Daylio.
+- **The opposite of Daylio.** Daylio's habits came in long runs, and the history-window models beat HistoricalRate (MovingAverage AUC 0.872). Here the same models fail. This fits the ablation finding that the history-window models depend on persistence, but it does not establish it.
+- **Re-tuning cannot fix an inverted ranking.** With AUC below 0.5, the best threshold on the tuning dates is one that predicts "complete" almost always (predicted-complete share ≈ 0.99), which brings balanced accuracy to chance (≈ 0.50) and no further. The threshold is not the problem; the persistence assumption is.
+- **HistoricalRate has the best Brier** (0.253). Without a usable history signal, a long-run rate is the safest probability, as in the synthetic `no-streak` and `independent` scenarios.
+- **Small sample.** 208 samples, 41 for studying. Rely on gym (95 samples) and the pooled numbers; treat per-habit AUCs for studying and sleep early as indicative.
+
+#### Day clustering on device data
+
+| Method | Silhouette | Largest share | Days per label |
+|---|---|---|---|
+| HeuristicRules | 0.1502 | 0.520 | StressedSpendingDay 53, BalancedDay 26, MixedDay 23 |
+| KMeans | 0.4121 | 0.343 | 35 / 30 / 21 / 16; converged in 9 iterations |
+
+**Interpretation.**
+- **K-Means leads clearly** (0.41 vs 0.15), a gap close to the synthetic one (0.28 vs 0.11) and much larger than on Daylio (0.41 vs 0.38). With expenses all four features vary, so this is the only non-synthetic case where clustering uses the full feature space. Silhouette measures how well the days separate, not whether the entered values are accurate, so back-filling limits what the clusters mean more than the comparison between the two methods.
+- **"StressedSpendingDay" is mostly a spending label here.** High spend means above the run's median daily total, so by construction about half the days qualify, and any such day gets the label whatever the mood. That is why it covers 52% of days. The label rule is unchanged in the product.
+
+#### Correlation on device data
+
+Same setup as Daylio: Spearman pairs among mood, habits and the two expense variables (expense pairs are exported because the data has expenses), BH q < 0.05 within each window, split-half stability; Apriori at default thresholds. Studying starts in the second half, so half1 has 10 Spearman pairs instead of 15.
+
+| Window | Spearman significant / pairs | Apriori rules |
+|---|---|---|
+| full | 4 / 15 | 19 |
+| half1 | 3 / 10 | 12 |
+| half2 | 4 / 15 | 17 |
+
+Spearman, full window:
+
+| Pair | ρ full | q full | ρ half1 | ρ half2 | Stable |
+|---|---|---|---|---|---|
+| mood ~ gym | +0.650 | 1.9e-12 | +0.675 | +0.626 | **yes** |
+| mood ~ sleep early | +0.687 | 1.1e-10 | +0.784 | +0.641 | **yes** |
+| expense_total ~ expense_count | +0.593 | 2.2e-10 | +0.574 | +0.605 | **yes** |
+| mood ~ studying | +0.688 | 1.6e-06 | n/a | +0.688 | no (second half only) |
+| expense_total ~ gym | −0.240 | 0.055 (n.s.) | −0.256 | −0.216 | no |
+| studying ~ gym | +0.295 | 0.172 (n.s.) | n/a | +0.295 | no |
+| studying ~ sleep early | +0.255 | 0.255 (n.s.) | n/a | +0.255 | no |
+| mood ~ expense_count | −0.140 | 0.312 (n.s.) | −0.127 | −0.153 | no |
+| expense_total ~ sleep early | −0.151 | 0.312 (n.s.) | −0.162 | −0.150 | no |
+| expense_total ~ studying | −0.198 | 0.312 (n.s.) | n/a | −0.198 | no |
+| expense_count ~ sleep early | −0.146 | 0.312 (n.s.) | −0.403 | −0.055 | no |
+| mood ~ expense_total | −0.120 | 0.312 (n.s.) | −0.081 | −0.153 | no |
+| sleep early ~ gym | +0.119 | 0.388 (n.s.) | +0.113 | +0.121 | no |
+| expense_count ~ gym | −0.075 | 0.504 (n.s.) | +0.064 | −0.218 | no |
+| expense_count ~ studying | −0.050 | 0.766 (n.s.) | n/a | −0.050 | no |
+
+Apriori, full window: 19 rules, 9 of them stable. The stable rules:
+
+| Rule | Support | Confidence | Lift |
+|---|---|---|---|
+| mood_mid → gym_miss | 0.190 | 0.826 | 2.015 |
+| mood_mid → sleep early_miss | 0.183 | 0.812 | 1.923 |
+| mood_high ↔ sleep early_done | 0.535 | 0.776 / 0.927 | 1.343 |
+| sleep early_miss → spend_high | 0.278 | 0.667 | 1.333 |
+| gym_done ↔ mood_high | 0.540 | 0.915 / 0.783 | 1.326 |
+| sleep early_done ↔ spend_low | 0.361 | 0.619 / 0.722 | 1.238 |
+
+(The other 10 rules are not stable: 8 involve studying, which exists only in the second half, and 2 link gym to spending; `python3 tools/verify_results.py` prints all 19.)
+
+**Interpretation.**
+- **Strong mood ↔ habit links, which cannot be taken as a finding.** Mood rises with gym (ρ +0.65) and sleep early (+0.69), significant after BH correction and in both halves with similar strength. Both methods agree: mood_high co-occurs with gym and sleep early done (lift 1.33), and a mid mood (3) goes with misses (lift 1.9–2.0). This is exactly the pattern back-filling could produce: if mood was set with the day's habits in view, the link is partly or wholly made by the entry. So it is not presented as a real-world counterpart of the planted MOOD_COMPLETION effect; Daylio, logged in the moment, has no stable mood ↔ habit link. Even taken at face value, the data cannot tell the direction (a good day may lead to the gym, or the gym to a better mood).
+- **The split-half check cannot rule out entry bias.** On Daylio it separated co-movement from drift between the halves. Here neither mood nor the habit rates drift, and the links hold within each half, so they are not a trend artefact. But a consistent way of entering days would also hold in both halves, so passing the check says nothing about recall bias.
+- **LOW_MOOD_SPEND is not seen in this dataset.** Mood ~ spending is weak and not significant (ρ −0.12 to −0.14). The only stable spend rules link spending to a missed early night (`sleep early_miss → spend_high`, lift 1.33), not to mood.
+- **expense_total ~ expense_count** is trivial: more purchases mean more spending.
+
+#### Limitations (device data)
+- **One user, 102 days, 3 habits.** Nothing here generalises across users, and per-habit numbers rest on 41–95 samples.
+- **Back-filled by the author.** The author is the user. Because of time constraints, every day up to 2026-11-27 (88 of 102) was entered afterwards through the debug day screen; only 2026-11-28..2026-12-11 (14 days) were logged on the day, too few to analyse separately. Recall bias cannot be ruled out, and mood may have been set with the habits in view. This is why the dataset is a small case study and not evidence; the evidence comes from Daylio and the synthetic ablations.
+- **Habits start at different dates**, so studying is missing from the first half and from all split-half checks.
+- **Pooled metrics mix habits** with different base rates; macro and per-habit numbers are reported next to them.
+
+**Rerun.**
+
+```bash
+# 1. On the phone (debug build): Insights → Export device data
+adb pull /sdcard/Android/data/com.azizov.habitsense/files/device_exports/. app/src/androidTest/assets/device/
+export JAVA_HOME="/Applications/Android Studio.app/Contents/jbr/Contents/Home"
+./gradlew :app:connectedDebugAndroidTest \
+  -Pandroid.testInstrumentationRunnerArguments.class=com.azizov.habitsense.DeviceDataEvaluationInstrumentedTest
+adb logcat -d -s HabitSenseDevice
+```
+
+Then copy from the phone's `Downloads/HabitSense`: `device_runs_<stamp>.csv` and `device_links_<stamp>.csv` to `docs/results/`, `device_prediction_samples_<stamp>.csv` to `docs/results/local/`, and the asset's `device_data_summary.json` to `docs/results/device_data_summary_<stamp>.json`. Then run the same report script as Daylio with `--dataset device` (BH q-values, split-half stability, evaluation-only threshold re-tune; writes `tools/reports/device_threshold_report.json`, aggregates only):
+
+```bash
+python3 tools/real_data_report.py --dataset device --links docs/results/device_links_<stamp>.csv \
+  --samples docs/results/local/device_prediction_samples_<stamp>.csv
+```
+
+Then add the run to the `report_real_data("device", ...)` call at the bottom of `tools/verify_results.py` (runs, links and local samples file names) and run `python3 tools/verify_results.py`. The archived run is `device_runs_20261212_220241` / `device_links_20261212_220241` / `device_prediction_samples_20261212_220240`.
 
 ## JVM unit tests (`app/src/test`)
 
@@ -570,6 +736,7 @@ Selected tests below; `app/src/test` holds more (feature builders, metrics, eval
 |------|--------|
 | `DayTypeSummarizerTest` | Raw per-cluster means (mood over logged days, completion over active-habit days, spend over all days), `DayTrait` at ≥ 0.5 population SD from the window mean, no trait when SD is 0 or the mean is missing, profiles sorted by day count |
 | `PredictionBaseRateCalibrationTest` | Each `PredictionAblationScenarios` constant gives `full`'s base rate on seeds 1–20 (±0.005; failure prints the recalibrated p); `weekdayEffectScale = 0` zeroes only the weekday offsets and leaves every other random draw (base-logit jitter, mood sensitivity, later habits) unchanged |
+| `DeviceDataCsvTest` | Device export: habits created after the window dropped, `has_log`, expense-count check, build/parse round trip, header sanitizing and de-duplication, fingerprint stable under summation rounding but sensitive to values and column order |
 | `InsightsLabelsTest` | Fixed heuristic names, trait-based K-Means names, duplicate handling (next trait, then a number), `dayTypeDescription` wording, `calendarWeeks` Monday padding and empty input |
 
 Run with `./gradlew :app:testDebugUnitTest`.
@@ -588,7 +755,8 @@ Run with `./gradlew :app:testDebugUnitTest`.
 androidTest is a **safety net** for pipeline semantics. Numerical baseline-vs-complex tables come from three tests:
 - habit prediction: `PredictionEvaluationInstrumentedTest`, Logcat `HabitSenseEval`;
 - clustering/correlation planted-effect recovery: `ClusteringCorrelationEvaluationInstrumentedTest`, Logcat `HabitSenseEval4`;
-- the real-data check on one Daylio user: `DaylioEvaluationInstrumentedTest`, Logcat `HabitSenseDaylio`. It checks structure only (no quality gates) and is skipped when the local asset is missing.
+- the real-data check on one Daylio user: `DaylioEvaluationInstrumentedTest`, Logcat `HabitSenseDaylio`. It checks structure only (no quality gates) and is skipped when the local asset is missing;
+- the real-data check on this phone's own export: `DeviceDataEvaluationInstrumentedTest`, Logcat `HabitSenseDevice`. Same steps (`support/RealDataEvaluation.kt`), structure checks only, skipped when the gitignored `assets/device/` export is missing.
 
 ## ViewModels (one per tab)
 
@@ -654,7 +822,7 @@ The ViewModel only formats these outputs; scoring, thresholds, and feature build
 | `DAY_CLUSTERING` | `0` (HeuristicRules) | `ClusteringFeatureSchema.VERSION` (K-Means) |
 | `CORRELATION` | `0` (Spearman) | `0` (Apriori) |
 
-Only debuggable builds show **Log thesis run** (same `FLAG_DEBUGGABLE` gate as the debug day button, passed as `InsightsScreen(showDebugDetails = ...)`). It is the only app path that writes `experiment_runs`.
+Only debuggable builds show **Log thesis run** (same `FLAG_DEBUGGABLE` gate as the debug day button, passed as `InsightsScreen(showDebugDetails = ...)`). It is the only app path that writes `experiment_runs`. The debug **Export device data** button below it writes files only (see [Real-world evaluation (this phone's data)](#real-world-evaluation-this-phones-data)).
 - It re-runs the strategies on the exact `InsightsInput` behind the displayed results; it does not re-read Room. It is ignored while a snapshot is loading or a log is in progress (`isLogging`).
 - It writes 3 rows with `runLabel = insights-manual` and shows their ids.
 - These rows go to the on-device `habitsense.db`, not to an in-memory test database. The app has no CSV export for them; `ExperimentRunCsvExporter` is only called from androidTest. Filter by `runLabel` to keep them apart from evaluation runs.

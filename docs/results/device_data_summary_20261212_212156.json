@@ -1,0 +1,12 @@
+{
+  "formatVersion": 1,
+  "exportedAt": "2026-12-12T21:21:56+01:00",
+  "startDate": "2026-09-01",
+  "endDate": "2026-12-11",
+  "dayCount": 102,
+  "habitCount": 3,
+  "loggedDays": 102,
+  "moodDays": 100,
+  "expenseCount": 91,
+  "fingerprint": "309464c0b0667a713877745b3e65ab22bead4ee7b26230ca6c5e3b016d0b1dee"
+}

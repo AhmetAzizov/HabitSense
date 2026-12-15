@@ -1,0 +1,89 @@
+window,method,variableA,variableB,rho,pValue,sampleSize,support,confidence,lift
+full,SpearmanRank,mood,expense_total,-0.11972208,0.2498197440194685,100,,,
+full,SpearmanRank,mood,expense_count,-0.14001001,0.1775942836041935,100,,,
+full,SpearmanRank,mood,studying,0.68814087,4.2916656495251004E-7,41,,,
+full,SpearmanRank,mood,sleep early,0.68737125,1.4706458273394674E-11,71,,,
+full,SpearmanRank,mood,gym,0.6496642,1.2634338020234281E-13,100,,,
+full,SpearmanRank,expense_total,expense_count,0.5926609,4.462252789494414E-11,102,,,
+full,SpearmanRank,expense_total,studying,-0.19781052,0.2300644473077056,41,,,
+full,SpearmanRank,expense_total,sleep early,-0.15149716,0.21803245668547433,72,,,
+full,SpearmanRank,expense_total,gym,-0.23970397,0.018151931827410595,102,,,
+full,SpearmanRank,expense_count,studying,-0.049682803,0.7659198042396067,41,,,
+full,SpearmanRank,expense_count,sleep early,-0.14595383,0.23560610609640276,72,,,
+full,SpearmanRank,expense_count,gym,-0.074520625,0.47059088312200137,102,,,
+full,SpearmanRank,studying,sleep early,0.25462672,0.11903277005468937,41,,,
+full,SpearmanRank,studying,gym,0.29507217,0.0686296304113585,41,,,
+full,SpearmanRank,sleep early,gym,0.11853135,0.3366324500259883,72,,,
+full,AprioriRuleMining,mood_mid,studying_miss,,,41,0.17073171,0.7,2.3916667
+full,AprioriRuleMining,mood_mid,gym_miss,,,100,0.19,0.82608694,2.0148463
+full,AprioriRuleMining,mood_mid,sleep early_miss,,,71,0.18309858,0.8125,1.9229167
+full,AprioriRuleMining,studying_miss,gym_miss,,,41,0.19512194,0.6666667,1.5185186
+full,AprioriRuleMining,mood_high,sleep early_done,,,71,0.53521127,0.7755102,1.3429568
+full,AprioriRuleMining,sleep early_done,mood_high,,,71,0.53521127,0.9268293,1.3429567
+full,AprioriRuleMining,sleep early_miss,spend_high,,,72,0.2777778,0.6666667,1.3333334
+full,AprioriRuleMining,gym_done,mood_high,,,100,0.54,0.91525424,1.3264555
+full,AprioriRuleMining,mood_high,gym_done,,,100,0.54,0.7826087,1.3264555
+full,AprioriRuleMining,studying_done,mood_high,,,41,0.63414633,0.8965517,1.3128079
+full,AprioriRuleMining,mood_high,studying_done,,,41,0.63414633,0.9285714,1.3128079
+full,AprioriRuleMining,sleep early_done,spend_low,,,72,0.3611111,0.61904764,1.2380953
+full,AprioriRuleMining,spend_low,sleep early_done,,,72,0.3611111,0.7222222,1.2380953
+full,AprioriRuleMining,gym_miss,spend_high,,,102,0.25490198,0.60465115,1.2093023
+full,AprioriRuleMining,studying_done,gym_done,,,41,0.46341464,0.6551724,1.167916
+full,AprioriRuleMining,gym_done,studying_done,,,41,0.46341464,0.82608694,1.167916
+full,AprioriRuleMining,spend_low,gym_done,,,102,0.33333334,0.6666667,1.1525425
+full,AprioriRuleMining,studying_done,sleep early_done,,,41,0.4878049,0.6896552,1.1310345
+full,AprioriRuleMining,sleep early_done,studying_done,,,41,0.4878049,0.8,1.1310345
+half1,SpearmanRank,mood,expense_total,-0.08071681,0.5901290443096423,50,,,
+half1,SpearmanRank,mood,expense_count,-0.12670085,0.3963074686115817,50,,,
+half1,SpearmanRank,mood,sleep early,0.7843586,1.3374781234087862E-5,21,,,
+half1,SpearmanRank,mood,gym,0.6745667,4.934840092118975E-8,50,,,
+half1,SpearmanRank,expense_total,expense_count,0.57398134,1.0975897994036643E-5,51,,,
+half1,SpearmanRank,expense_total,sleep early,-0.16214828,0.5002263052471667,21,,,
+half1,SpearmanRank,expense_total,gym,-0.25648245,0.07750448099197005,51,,,
+half1,SpearmanRank,expense_count,sleep early,-0.40261564,0.07864073819265682,21,,,
+half1,SpearmanRank,expense_count,gym,0.063939914,0.6665727990350554,51,,,
+half1,SpearmanRank,sleep early,gym,0.1132277,0.6393555439715284,21,,,
+half1,AprioriRuleMining,mood_mid,sleep early_miss,,,21,0.1904762,1.0,2.625
+half1,AprioriRuleMining,mood_mid,gym_miss,,,50,0.18,0.8181818,2.0454545
+half1,AprioriRuleMining,sleep early_miss,spend_high,,,21,0.2857143,0.75,1.4318181
+half1,AprioriRuleMining,sleep early_done,mood_high,,,21,0.61904764,1.0,1.4
+half1,AprioriRuleMining,mood_high,sleep early_done,,,21,0.61904764,0.8666667,1.4
+half1,AprioriRuleMining,gym_done,mood_high,,,50,0.56,0.93333334,1.3333334
+half1,AprioriRuleMining,mood_high,gym_done,,,50,0.56,0.8,1.3333333
+half1,AprioriRuleMining,sleep early_done,spend_low,,,21,0.3809524,0.61538464,1.2923077
+half1,AprioriRuleMining,spend_low,sleep early_done,,,21,0.3809524,0.8,1.2923076
+half1,AprioriRuleMining,gym_miss,spend_high,,,51,0.25490198,0.61904764,1.2628572
+half1,AprioriRuleMining,gym_done,spend_low,,,51,0.3529412,0.6,1.176923
+half1,AprioriRuleMining,spend_low,gym_done,,,51,0.3529412,0.6923077,1.176923
+half2,SpearmanRank,mood,expense_total,-0.15338299,0.3032583460728726,50,,,
+half2,SpearmanRank,mood,expense_count,-0.15325627,0.30366438500066795,50,,,
+half2,SpearmanRank,mood,studying,0.68814087,4.2916656495251004E-7,41,,,
+half2,SpearmanRank,mood,sleep early,0.6414539,4.0919212240808633E-7,50,,,
+half2,SpearmanRank,mood,gym,0.6258944,1.0005704798032866E-6,50,,,
+half2,SpearmanRank,expense_total,expense_count,0.6053439,2.3514666736002E-6,51,,,
+half2,SpearmanRank,expense_total,studying,-0.19781052,0.2300644473077056,41,,,
+half2,SpearmanRank,expense_total,sleep early,-0.14968857,0.3101438260341778,51,,,
+half2,SpearmanRank,expense_total,gym,-0.21576731,0.14017528027672554,51,,,
+half2,SpearmanRank,expense_count,studying,-0.049682803,0.7659198042396067,41,,,
+half2,SpearmanRank,expense_count,sleep early,-0.05453309,0.7133714468368892,51,,,
+half2,SpearmanRank,expense_count,gym,-0.21813236,0.13574114752145516,51,,,
+half2,SpearmanRank,studying,sleep early,0.25462672,0.11903277005468937,41,,,
+half2,SpearmanRank,studying,gym,0.29507217,0.0686296304113585,41,,,
+half2,SpearmanRank,sleep early,gym,0.12068965,0.41442518607084833,51,,,
+half2,AprioriRuleMining,mood_mid,studying_miss,,,41,0.17073171,0.7,2.3916667
+half2,AprioriRuleMining,mood_mid,gym_miss,,,50,0.2,0.8333333,1.984127
+half2,AprioriRuleMining,mood_mid,sleep early_miss,,,50,0.18,0.75,1.7045455
+half2,AprioriRuleMining,studying_miss,gym_miss,,,41,0.19512194,0.6666667,1.5185186
+half2,AprioriRuleMining,gym_done,mood_high,,,50,0.52,0.8965517,1.3184584
+half2,AprioriRuleMining,mood_high,gym_done,,,50,0.52,0.7647059,1.3184584
+half2,AprioriRuleMining,sleep early_done,mood_high,,,50,0.5,0.89285713,1.3130252
+half2,AprioriRuleMining,mood_high,sleep early_done,,,50,0.5,0.7352941,1.3130252
+half2,AprioriRuleMining,studying_done,mood_high,,,41,0.63414633,0.8965517,1.3128079
+half2,AprioriRuleMining,mood_high,studying_done,,,41,0.63414633,0.9285714,1.3128079
+half2,AprioriRuleMining,sleep early_miss,spend_high,,,51,0.27450982,0.6363636,1.2981818
+half2,AprioriRuleMining,spend_low,sleep early_done,,,51,0.3529412,0.6923077,1.2175066
+half2,AprioriRuleMining,sleep early_done,spend_low,,,51,0.3529412,0.62068963,1.2175065
+half2,AprioriRuleMining,studying_done,gym_done,,,41,0.46341464,0.6551724,1.167916
+half2,AprioriRuleMining,gym_done,studying_done,,,41,0.46341464,0.82608694,1.167916
+half2,AprioriRuleMining,studying_done,sleep early_done,,,41,0.4878049,0.6896552,1.1310345
+half2,AprioriRuleMining,sleep early_done,studying_done,,,41,0.4878049,0.8,1.1310345

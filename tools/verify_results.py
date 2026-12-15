@@ -1,6 +1,8 @@
 #!/usr/bin/env python3
 """
 Recompute the result tables in docs/PIPELINE_OVERVIEW.md from the device CSVs in docs/results/.
+Real-data runs (Daylio, this phone's export) also re-run tools/real_data_report.py's re-tune from the
+local per-sample CSV and assert it reproduces the committed tools/reports/<dataset>_threshold_report.json.
 
 Read-only: prints per-scenario means +/- SD (sample SD, as MetricSummaries), seed wins (strictly
 better, Brier lower), base rates, predicted-complete shares, latency medians, and the clustering /
@@ -124,22 +126,24 @@ def report_clustering(name):
         print(f"{s:15s} silhouette={st.mean(sil):.4f}±{sd(sil):.4f} largestShare={st.mean(lls):.4f}{extra}  details_keys={list(items[0][1])}")
 
 
-def report_daylio(runs_name, links_name):
-    """Daylio real-world evaluation (DaylioEvaluationInstrumentedTest). Per-sample data is local-only."""
-    from daylio_report import link_tables, load_csv, print_links, retune
+def report_real_data(dataset, runs_name, links_name, samples_name):
+    """Real-data evaluation (DaylioEvaluationInstrumentedTest: dataset "daylio";
+    DeviceDataEvaluationInstrumentedTest: dataset "device"). Rows are labelled <dataset>-eval / -cluster.
+    The per-sample CSV is local-only (docs/results/local/); without it the re-tune check is skipped."""
+    from real_data_report import default_report_path, link_tables, load_csv, print_links, retune
 
     runs_path = RES / f"{runs_name}.csv"
     links_path = RES / f"{links_name}.csv"
     for path in (runs_path, links_path):
         if not path.exists():
-            raise FileNotFoundError(f"Daylio results file missing: {path} (copy it from the device run)")
+            raise FileNotFoundError(f"{dataset} results file missing: {path} (copy it from the device run)")
     rows = load(runs_name)
     print(f"\n######## {runs_name}  rows={len(rows)}  fallbackUsed={sum(r['fallbackUsed']=='true' for r in rows)}")
 
     print("--- prediction (deployed thresholds)")
     eval_quality = {}
     for r in rows:
-        if r["runLabel"] != "daylio-eval":
+        if r["runLabel"] != f"{dataset}-eval":
             continue
         q = json.loads(r["qualityMetricsJson"])
         eval_quality[r["strategyName"]] = q
@@ -159,7 +163,7 @@ def report_daylio(runs_name, links_name):
 
     print("--- clustering")
     for r in rows:
-        if r["runLabel"] == "daylio-cluster":
+        if r["runLabel"] == f"{dataset}-cluster":
             q = json.loads(r["qualityMetricsJson"])
             d = json.loads(r["outputSummaryJson"])["details"]
             extra = f" iterations={d['iterations']} converged={d['converged']}" if "iterations" in d else ""
@@ -168,12 +172,12 @@ def report_daylio(runs_name, links_name):
 
     print_links(link_tables(load_csv(links_path)))
 
-    samples_path = RES / "local" / "daylio_prediction_samples.csv"
+    samples_path = RES / "local" / f"{samples_name}.csv"
     if not samples_path.exists():
         print("re-tune check skipped (samples are local-only)")
         return
-    report = retune(load_csv(samples_path))
-    committed = json.loads((Path(__file__).resolve().parent / "reports" / "daylio_threshold_report.json").read_text())
+    report = retune(load_csv(samples_path), dataset=dataset)
+    committed = json.loads(default_report_path(dataset).read_text())
 
     def assert_close(a, b, tol, where):
         if isinstance(a, dict):
@@ -193,8 +197,8 @@ def report_daylio(runs_name, links_name):
     for name, entry in report["predictors"].items():
         for key in ("sampleCount", "baseRate", "accuracy", "balancedAccuracy", "auc", "brier", "predictedCompleteShare"):
             assert_close(entry["fullSample"][key], eval_quality[name][key], 1e-4, f"{name} pooled {key}")
-    print("re-tune check OK: threshold report reproduced; pooled metrics match daylio-eval rows")
-    from daylio_report import print_retune
+    print(f"re-tune check OK: threshold report reproduced; pooled metrics match {dataset}-eval rows")
+    from real_data_report import print_retune
     print_retune(report)
 
 
@@ -202,4 +206,7 @@ for n in ["experiment_runs_20261123_012022", "experiment_runs_20261123_203155",
           "experiment_runs_independent_20261208_220942", "experiment_runs_scenarios_20261209_210106"]:
     report_prediction(n)
 report_clustering("cluster_correlation_runs_20261210_173015")
-report_daylio("daylio_runs_20261211_125534", "daylio_links_20261211_125534")
+report_real_data("daylio", "daylio_runs_20261211_125534", "daylio_links_20261211_125534",
+                 "daylio_prediction_samples")
+report_real_data("device", "device_runs_20261212_220241", "device_links_20261212_220241",
+                 "device_prediction_samples_20261212_220240")

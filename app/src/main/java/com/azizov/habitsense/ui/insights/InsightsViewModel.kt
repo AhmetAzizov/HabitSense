@@ -9,6 +9,7 @@ import androidx.lifecycle.viewModelScope
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
 import com.azizov.habitsense.HabitSenseApplication
+import com.azizov.habitsense.data.export.DeviceDataExporter
 import com.azizov.habitsense.data.local.entity.HabitEntity
 import com.azizov.habitsense.data.repository.DailyDataRepository
 import com.azizov.habitsense.domain.ai.InsightsInput
@@ -86,6 +87,8 @@ data class InsightsState(
     val isLoading: Boolean = true,
     val isLogging: Boolean = false,
     val logMessage: String? = null,
+    val isExporting: Boolean = false,
+    val exportMessage: String? = null,
     val errorMessage: String? = null,
 )
 
@@ -96,6 +99,7 @@ sealed class InsightsEvent {
     data object Refresh : InsightsEvent()
     data object ScreenResumed : InsightsEvent()
     data object LogThesisRun : InsightsEvent()
+    data object ExportDeviceData : InsightsEvent()
     data object DismissError : InsightsEvent()
 }
 
@@ -103,6 +107,7 @@ class InsightsViewModel(
     private val dailyDataRepository: DailyDataRepository,
     strategyFactory: StrategyFactory,
     strategyExecutor: StrategyExecutor,
+    private val deviceDataExporter: DeviceDataExporter,
 ) : ViewModel() {
 
     private val pipeline = InsightsPipeline(strategyFactory, strategyExecutor)
@@ -139,6 +144,7 @@ class InsightsViewModel(
                 }
             }
             InsightsEvent.LogThesisRun -> logThesisRun()
+            InsightsEvent.ExportDeviceData -> exportDeviceData()
             InsightsEvent.DismissError -> state = state.copy(errorMessage = null)
         }
     }
@@ -293,6 +299,30 @@ class InsightsViewModel(
         }
     }
 
+    /** Debug: writes the whole database (earliest day..yesterday) as CSV; independent of the selected range. */
+    private fun exportDeviceData() {
+        if (state.isExporting) return
+        val today = DateStringUtils.format(LocalDate.now())
+
+        state = state.copy(isExporting = true, exportMessage = null)
+        viewModelScope.launch {
+            try {
+                val result = withContext(Dispatchers.IO) { deviceDataExporter.export(today) }
+                state = state.copy(
+                    exportMessage = "Exported ${result.dayCount} days, ${result.habitCount} habits " +
+                        "(${result.startDate}..${result.endDate}) to ${result.privatePath} and " +
+                        result.downloadsLabels.joinToString(),
+                )
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                state = state.copy(errorMessage = e.message ?: "Could not export device data")
+            } finally {
+                state = state.copy(isExporting = false)
+            }
+        }
+    }
+
     private suspend fun resolveStartDate(end: String, range: InsightsRange): String? {
         val days = range.days
         return if (days == null) {
@@ -428,6 +458,7 @@ class InsightsViewModel(
                     app.dailyDataRepository,
                     app.strategyFactory,
                     app.strategyExecutor,
+                    DeviceDataExporter(app, app.dailyDataRepository),
                 )
             }
         }

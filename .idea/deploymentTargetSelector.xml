@@ -16,10 +16,13 @@
         </DropdownSelection>
         <DialogSelection />
       </SelectionState>
-      <SelectionState runConfigName="repository_keepsLaterHabitsInactiveOnEarlierDates()">
+      <SelectionState runConfigName="PredictionEvaluationInstrumentedTest">
         <option name="selectionMode" value="DROPDOWN" />
       </SelectionState>
-      <SelectionState runConfigName="PredictionEvaluationInstrumentedTest">
+      <SelectionState runConfigName="DeviceDataEvaluationInstrumentedTest">
+        <option name="selectionMode" value="DROPDOWN" />
+      </SelectionState>
+      <SelectionState runConfigName="deviceDataEvaluation_logsPredictionClusteringAndCorrelation()">
         <option name="selectionMode" value="DROPDOWN" />
       </SelectionState>
     </selectionStates>

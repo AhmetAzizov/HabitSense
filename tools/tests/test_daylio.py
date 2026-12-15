@@ -5,7 +5,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from daylio_preprocess import merge_day, parse_activities, parse_mood
-from daylio_report import benjamini_hochberg, link_tables, retune, split_dates
+from real_data_report import benjamini_hochberg, default_report_path, link_tables, retune, retune_label, split_dates
 
 
 class BenjaminiHochbergTest(unittest.TestCase):
@@ -45,6 +45,18 @@ class SplitTest(unittest.TestCase):
         self.assertEqual(entry["deployed"]["brier"], entry["retuned"]["brier"])
         self.assertEqual(28, entry["deployed"]["sampleCount"])
         self.assertEqual(40, entry["fullSample"]["sampleCount"])
+
+    def test_dataset_sets_label_and_report_path(self):
+        rows = [
+            {"strategyName": "P", "targetDate": f"2020-01-{d:02d}", "habitId": 1,
+             "label": d % 2, "probability": 0.6, "predicted": 1}
+            for d in range(1, 11)
+        ]
+        self.assertEqual("re-tuned on Daylio (evaluation only)", retune(rows, 0.3)["label"])
+        self.assertEqual("re-tuned on device data (evaluation only)", retune(rows, 0.3, "device")["label"])
+        self.assertEqual("re-tuned on other (evaluation only)", retune_label("other"))
+        self.assertEqual("daylio_threshold_report.json", default_report_path().name)
+        self.assertEqual("device_threshold_report.json", default_report_path("device").name)
 
 
 class MergeDayTest(unittest.TestCase):

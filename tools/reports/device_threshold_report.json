@@ -1,0 +1,109 @@
+{
+  "label": "re-tuned on device data (evaluation only)",
+  "tuneFraction": 0.3,
+  "thresholdSelection": "habit_metrics.choose_threshold (max balanced accuracy, grid 0.05..0.95)",
+  "splitDates": {
+    "tune": [
+      "2026-09-08",
+      "2026-10-05",
+      28
+    ],
+    "evaluation": [
+      "2026-10-06",
+      "2026-12-11",
+      67
+    ]
+  },
+  "predictors": {
+    "HistoricalRate": {
+      "fullSample": {
+        "sampleCount": 208,
+        "baseRate": 0.6057692307692307,
+        "accuracy": 0.6009615384615384,
+        "balancedAccuracy": 0.49603174603174605,
+        "auc": 0.3657084785133566,
+        "brier": 0.252785718517832,
+        "predictedCompleteShare": 0.9951923076923077
+      },
+      "deployed": {
+        "sampleCount": 175,
+        "baseRate": 0.6057142857142858,
+        "accuracy": 0.6057142857142858,
+        "balancedAccuracy": 0.5,
+        "auc": 0.3716844407984687,
+        "brier": 0.24748470675458406,
+        "predictedCompleteShare": 1.0
+      },
+      "retuned": {
+        "threshold": 0.33,
+        "sampleCount": 175,
+        "baseRate": 0.6057142857142858,
+        "accuracy": 0.6057142857142858,
+        "balancedAccuracy": 0.5,
+        "auc": 0.3716844407984687,
+        "brier": 0.24748470675458406,
+        "predictedCompleteShare": 1.0
+      }
+    },
+    "MovingAverage": {
+      "fullSample": {
+        "sampleCount": 208,
+        "baseRate": 0.6057692307692307,
+        "accuracy": 0.5576923076923077,
+        "balancedAccuracy": 0.4667053813395277,
+        "auc": 0.38884049554781264,
+        "brier": 0.2708966995205395,
+        "predictedCompleteShare": 0.9230769230769231
+      },
+      "deployed": {
+        "sampleCount": 175,
+        "baseRate": 0.6057142857142858,
+        "accuracy": 0.56,
+        "balancedAccuracy": 0.4698523379819524,
+        "auc": 0.4081897730380093,
+        "brier": 0.26617508884327884,
+        "predictedCompleteShare": 0.92
+      },
+      "retuned": {
+        "threshold": 0.33,
+        "sampleCount": 175,
+        "baseRate": 0.6057142857142858,
+        "accuracy": 0.6,
+        "balancedAccuracy": 0.49528301886792453,
+        "auc": 0.4081897730380093,
+        "brier": 0.26617508884327884,
+        "predictedCompleteShare": 0.9942857142857143
+      }
+    },
+    "TfliteHabitPredictor": {
+      "fullSample": {
+        "sampleCount": 208,
+        "baseRate": 0.6057692307692307,
+        "accuracy": 0.30288461538461536,
+        "balancedAccuracy": 0.3373015873015873,
+        "auc": 0.286488579171506,
+        "brier": 0.3005880440058549,
+        "predictedCompleteShare": 0.30288461538461536
+      },
+      "deployed": {
+        "sampleCount": 175,
+        "baseRate": 0.6057142857142858,
+        "accuracy": 0.3142857142857143,
+        "balancedAccuracy": 0.34796281104730653,
+        "auc": 0.3088597210828548,
+        "brier": 0.2994753604875786,
+        "predictedCompleteShare": 0.30857142857142855
+      },
+      "retuned": {
+        "threshold": 0.5,
+        "sampleCount": 175,
+        "baseRate": 0.6057142857142858,
+        "accuracy": 0.6057142857142858,
+        "balancedAccuracy": 0.5025293956795187,
+        "auc": 0.3088597210828548,
+        "brier": 0.2994753604875786,
+        "predictedCompleteShare": 0.9885714285714285
+      }
+    }
+  }
+}

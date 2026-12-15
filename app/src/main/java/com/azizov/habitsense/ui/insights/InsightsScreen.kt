@@ -267,6 +267,20 @@ fun InsightsScreen(
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
                     }
+                    OutlinedButton(
+                        onClick = { viewModel.onEvent(InsightsEvent.ExportDeviceData) },
+                        enabled = !state.isExporting,
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        Text(if (state.isExporting) "Exporting…" else "Export device data")
+                    }
+                    state.exportMessage?.let { message ->
+                        Text(
+                            text = message,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
                 }
             }
         }

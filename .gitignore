@@ -16,3 +16,4 @@ local.properties
 __pycache__/
 /app/src/androidTest/assets/daylio/
 /docs/results/local/
+/app/src/androidTest/assets/device/

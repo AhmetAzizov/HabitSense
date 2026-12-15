@@ -1,18 +1,22 @@
 #!/usr/bin/env python3
 """
-Evaluation only: analyse the CSVs exported by DaylioEvaluationInstrumentedTest.
+Evaluation only: analyse the CSVs exported by the real-data tests (DaylioEvaluationInstrumentedTest,
+DeviceDataEvaluationInstrumentedTest). Pick the dataset with --dataset (default daylio); it sets the
+re-tune label and the default report path tools/reports/<dataset>_threshold_report.json.
 
 - Correlation links: Benjamini-Hochberg q-values per window for Spearman, and a split-half stability
   flag (significant in both halves with the same sign for Spearman; rule present in both halves for Apriori).
 - Thresholds (with --samples): each predictor's threshold is re-chosen with habit_metrics.choose_threshold
   on the first 30% of target dates, and both the deployed and re-tuned decisions are scored on the
-  remaining 70% ("re-tuned on Daylio (evaluation only)"). Nothing here is written to the model or its metadata.
+  remaining 70% ("re-tuned on <dataset> (evaluation only)"). Nothing here is written to the model or its metadata.
 
 The samples CSV rebuilds per-day data and stays local (docs/results/local/, gitignored).
 
 Usage:
-  python3 tools/daylio_report.py --links docs/results/daylio_links_<stamp>.csv \
+  python3 tools/real_data_report.py --links docs/results/daylio_links_<stamp>.csv \
       [--samples docs/results/local/daylio_prediction_samples.csv]
+  python3 tools/real_data_report.py --dataset device --links docs/results/device_links_<stamp>.csv \
+      [--samples docs/results/local/device_prediction_samples_<stamp>.csv]
 """
 
 from __future__ import annotations
@@ -29,12 +33,22 @@ import numpy as np
 from habit_metrics import choose_threshold, prediction_metrics
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
-DEFAULT_REPORT = REPO_ROOT / "tools" / "reports" / "daylio_threshold_report.json"
-RETUNE_LABEL = "re-tuned on Daylio (evaluation only)"
+REPORTS_DIR = REPO_ROOT / "tools" / "reports"
+DATASET_NAMES = {"daylio": "Daylio", "device": "device data"}
+DEFAULT_DATASET = "daylio"
 ALPHA = 0.05
 WINDOWS = ("full", "half1", "half2")
 SPEARMAN = "SpearmanRank"
 APRIORI = "AprioriRuleMining"
+
+
+def retune_label(dataset: str = DEFAULT_DATASET) -> str:
+    """"re-tuned on Daylio (evaluation only)" for daylio; other datasets use their display name."""
+    return f"re-tuned on {DATASET_NAMES.get(dataset, dataset)} (evaluation only)"
+
+
+def default_report_path(dataset: str = DEFAULT_DATASET) -> Path:
+    return REPORTS_DIR / f"{dataset}_threshold_report.json"
 
 
 def load_csv(path: Path) -> list[dict]:
@@ -75,7 +89,7 @@ def _arrays(rows: list[dict]) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
     return labels, probs, predicted
 
 
-def retune(samples_rows: list[dict], tune_fraction: float = 0.3) -> dict:
+def retune(samples_rows: list[dict], tune_fraction: float = 0.3, dataset: str = DEFAULT_DATASET) -> dict:
     tune_dates, eval_dates = split_dates([r["targetDate"] for r in samples_rows], tune_fraction)
     tune_set = set(tune_dates)
     by_predictor: dict[str, list[dict]] = defaultdict(list)
@@ -99,7 +113,7 @@ def retune(samples_rows: list[dict], tune_fraction: float = 0.3) -> dict:
             },
         }
     return {
-        "label": RETUNE_LABEL,
+        "label": retune_label(dataset),
         "tuneFraction": tune_fraction,
         "thresholdSelection": "habit_metrics.choose_threshold (max balanced accuracy, grid 0.05..0.95)",
         "splitDates": {
@@ -201,20 +215,24 @@ def print_links(tables: dict) -> None:
 def print_retune(report: dict) -> None:
     split = report["splitDates"]
     print(f"--- thresholds: tune {split['tune']} / evaluation {split['evaluation']}")
+    width = max(38, len(report["label"]))
     for name, entry in report["predictors"].items():
-        for row_name, label in (("deployed", "deployed"), ("retuned", RETUNE_LABEL)):
+        for row_name, label in (("deployed", "deployed"), ("retuned", report["label"])):
             m = entry[row_name]
             t = f" t={m['threshold']:.2f}" if "threshold" in m else ""
-            print(f"{name:22s} {label:38s}{t} auc={m['auc']:.4f} brier={m['brier']:.4f} "
+            print(f"{name:22s} {label:{width}s}{t} auc={m['auc']:.4f} brier={m['brier']:.4f} "
                   f"balAcc={m['balancedAccuracy']:.4f} acc={m['accuracy']:.4f} "
                   f"pComplete={m['predictedCompleteShare']:.4f} base={m['baseRate']:.4f}")
 
 
 def parse_args() -> argparse.Namespace:
-    parser = argparse.ArgumentParser(description="Daylio links/stability and evaluation-only threshold re-tune.")
+    parser = argparse.ArgumentParser(description="Real-data links/stability and evaluation-only threshold re-tune.")
+    parser.add_argument("--dataset", default=DEFAULT_DATASET,
+                        help="dataset name: sets the re-tune label and the default report path (daylio, device)")
     parser.add_argument("--links", type=Path, required=True)
     parser.add_argument("--samples", type=Path, default=None)
-    parser.add_argument("--report", type=Path, default=DEFAULT_REPORT)
+    parser.add_argument("--report", type=Path, default=None,
+                        help="default: tools/reports/<dataset>_threshold_report.json")
     parser.add_argument("--tune-fraction", type=float, default=0.3)
     return parser.parse_args()
 
@@ -223,11 +241,12 @@ def main() -> int:
     args = parse_args()
     print_links(link_tables(load_csv(args.links)))
     if args.samples is not None:
-        report = retune(load_csv(args.samples), args.tune_fraction)
-        args.report.parent.mkdir(parents=True, exist_ok=True)
-        args.report.write_text(json.dumps(report, indent=2) + "\n", encoding="utf-8")
+        report = retune(load_csv(args.samples), args.tune_fraction, args.dataset)
+        report_path = args.report or default_report_path(args.dataset)
+        report_path.parent.mkdir(parents=True, exist_ok=True)
+        report_path.write_text(json.dumps(report, indent=2) + "\n", encoding="utf-8")
         print_retune(report)
-        print(f"wrote {args.report}")
+        print(f"wrote {report_path}")
     return 0
 
 
