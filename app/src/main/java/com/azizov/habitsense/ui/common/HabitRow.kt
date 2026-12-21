@@ -37,7 +37,7 @@ fun HabitRow(
 ) {
     val colors = MaterialTheme.colorScheme
     val background by animateColorAsState(
-        if (completed) colors.primaryContainer else colors.surface,
+        if (completed) colors.primaryContainer else colors.surfaceContainerHigh,
         label = "habitBackground",
     )
     val shape = RoundedCornerShape(12.dp)

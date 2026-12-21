@@ -2,6 +2,7 @@ package com.azizov.habitsense.ui.common
 
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -16,7 +17,9 @@ import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -65,13 +68,15 @@ private fun MoodTile(
 ) {
     val colors = MaterialTheme.colorScheme
     val background by animateColorAsState(
-        if (selected) colors.primaryContainer else colors.surface,
+        if (selected) colors.primaryContainer else colors.surfaceContainerHigh,
         label = "moodBackground",
     )
+    val shape = RoundedCornerShape(12.dp)
     Column(
         modifier = modifier
-            .clip(RoundedCornerShape(12.dp))
+            .clip(shape)
             .background(background)
+            .border(2.dp, if (selected) colors.primary else Color.Transparent, shape)
             .selectable(selected = selected, role = Role.RadioButton, onClick = onClick)
             .padding(vertical = 8.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
@@ -80,6 +85,7 @@ private fun MoodTile(
         Text(
             text = mood.toString(),
             style = MaterialTheme.typography.labelMedium,
+            fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal,
             color = if (selected) colors.onPrimaryContainer else colors.onSurfaceVariant,
         )
     }

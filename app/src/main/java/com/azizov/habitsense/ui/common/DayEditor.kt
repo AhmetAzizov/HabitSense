@@ -12,8 +12,8 @@ import androidx.compose.material.icons.filled.Add
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.FilledTonalButton
-import androidx.compose.material3.FilledTonalIconButton
+import androidx.compose.material3.Button
+import androidx.compose.material3.FilledIconButton
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearProgressIndicator
@@ -91,10 +91,13 @@ fun DayEditor(
                 } else {
                     LinearProgressIndicator(
                         progress = { done.toFloat() / habits.size },
+                        trackColor = MaterialTheme.colorScheme.surfaceContainerHighest,
                         strokeCap = StrokeCap.Round,
+                        gapSize = 0.dp,
+                        drawStopIndicator = {},
                         modifier = Modifier
                             .fillMaxWidth()
-                            .height(6.dp),
+                            .height(8.dp),
                     )
                     Column(verticalArrangement = Arrangement.spacedBy(ITEM_GAP)) {
                         habits.forEach { habit ->
@@ -126,7 +129,7 @@ fun DayEditor(
                             .weight(1f)
                             .testTag("habit_name"),
                     )
-                    FilledTonalIconButton(
+                    FilledIconButton(
                         onClick = onAddHabit,
                         enabled = !isSaving,
                         modifier = Modifier
@@ -206,7 +209,7 @@ fun DayEditor(
                             .testTag("expense_note"),
                     )
                 }
-                FilledTonalButton(
+                Button(
                     onClick = onSaveExpense,
                     enabled = !isSaving,
                     modifier = Modifier

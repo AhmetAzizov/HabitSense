@@ -1,5 +1,6 @@
 package com.azizov.habitsense.ui.common
 
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
@@ -47,10 +48,6 @@ fun TrendChart(
             maxY = maxY,
         )
     }
-    val chart = when (type) {
-        TrendChartType.LINE -> lineChart(axisValuesOverrider = overrider)
-        TrendChartType.COLUMN -> columnChart(axisValuesOverrider = overrider)
-    }
     val bottomFormatter = remember(xLabels) {
         AxisValueFormatter<AxisPosition.Horizontal.Bottom> { value, _ ->
             xLabels.getOrNull(value.roundToInt()) ?: ""
@@ -59,7 +56,17 @@ fun TrendChart(
     val itemPlacer = remember(labelSpacing) {
         AxisItemPlacer.Horizontal.default(spacing = labelSpacing)
     }
-    ProvideChartStyle(m3ChartStyle()) {
+    val style = m3ChartStyle(
+        axisLabelColor = MaterialTheme.colorScheme.onSurfaceVariant,
+        axisGuidelineColor = MaterialTheme.colorScheme.outlineVariant,
+        axisLineColor = MaterialTheme.colorScheme.outline,
+    )
+    ProvideChartStyle(style) {
+        // Built inside ProvideChartStyle so lines and columns take the theme's colors.
+        val chart = when (type) {
+            TrendChartType.LINE -> lineChart(axisValuesOverrider = overrider)
+            TrendChartType.COLUMN -> columnChart(axisValuesOverrider = overrider)
+        }
         Chart(
             chart = chart,
             model = model,
@@ -68,6 +75,7 @@ fun TrendChart(
             bottomAxis = rememberBottomAxis(
                 valueFormatter = bottomFormatter,
                 itemPlacer = itemPlacer,
+                guideline = null,
             ),
             chartScrollSpec = rememberChartScrollSpec(isScrollEnabled = false),
             isZoomEnabled = false,

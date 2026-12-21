@@ -23,6 +23,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import com.azizov.habitsense.ui.theme.HabitSenseTheme
@@ -66,7 +67,7 @@ fun DayTypeCalendar(
 ) {
     val scroll = rememberScrollState()
     LaunchedEffect(weeks.size) { scroll.scrollTo(scroll.maxValue) }
-    val noType = MaterialTheme.colorScheme.surfaceVariant
+    val noType = MaterialTheme.colorScheme.surfaceContainerHighest
     val selectedBorder = MaterialTheme.colorScheme.onSurface
 
     Row(
@@ -104,7 +105,13 @@ fun StrengthBar(strength: Float, isNegative: Boolean, modifier: Modifier = Modif
     ) {
         LinearProgressIndicator(
             progress = { strength },
-            modifier = Modifier.weight(1f),
+            modifier = Modifier
+                .weight(1f)
+                .height(6.dp),
+            trackColor = MaterialTheme.colorScheme.surfaceContainerHighest,
+            strokeCap = StrokeCap.Round,
+            gapSize = 0.dp,
+            drawStopIndicator = {},
             color = if (isNegative) {
                 MaterialTheme.colorScheme.tertiary
             } else {
