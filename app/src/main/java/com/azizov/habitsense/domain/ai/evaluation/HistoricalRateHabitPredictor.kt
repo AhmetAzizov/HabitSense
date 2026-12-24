@@ -5,10 +5,7 @@ import com.azizov.habitsense.domain.ai.model.HabitPrediction
 import com.azizov.habitsense.domain.ai.model.HabitPredictionInsight
 import com.azizov.habitsense.domain.model.DailyData
 
-/**
- * Reference predictor: each habit's completion rate over all prior history (active days only).
- * Not registered in [com.azizov.habitsense.domain.ai.StrategyFactory].
- */
+// Only a reference for the evaluation, the app does not use it.
 class HistoricalRateHabitPredictor : HabitPredictor {
     override val strategyName: String = "HistoricalRate"
     override val strategyVersion: String = "1.0"

@@ -5,13 +5,12 @@ import com.azizov.habitsense.domain.model.DailyData
 import java.security.MessageDigest
 import java.util.Locale
 
-/** One exported habit column: [name] is the sanitized, unique header; [createdAtDateString] is its creation date. */
 data class DeviceDataHabit(
     val name: String,
     val createdAtDateString: String
 )
 
-/** One exported day. [habitCells] follows the habit column order: null = not created yet. */
+// habitCells follow the habit order, null = habit not created yet
 data class DeviceDataDay(
     val dateString: String,
     val hasLog: Boolean,
@@ -25,24 +24,13 @@ data class DeviceDataSnapshot(
     val days: List<DeviceDataDay>
 )
 
-/**
- * Plain-text snapshot of the on-device database for offline evaluation (debug export, read by
- * `DeviceDataEvaluationInstrumentedTest`). One row per calendar day, contiguous:
- *
- * `date,has_log,mood,expense_count,expense_total,expense_amounts,<habit 1>,...`
- *
- * - `has_log`: 1 if the day has any habit log row, a mood or an expense (a habit with no log counts as
- *   missed, so this separates "logged, not done" days from days the app was not used).
- * - `mood`: 1..5 or empty. `expense_amounts`: each amount, `;`-separated, empty when none.
- * - Habit cells: empty before the habit's creation date, else 1 (done) or 0 (missed or no log).
- *
- * The habit column order is the order passed to [build]; habit ids are not exported.
- */
+// One row per day. has_log separates logged days from days the app was not used.
+// Habit cells are empty before the creation date, then 1 (done) or 0 (missed or no log).
 object DeviceDataCsv {
     const val FORMAT_VERSION = 1
     val FIXED_COLUMNS = listOf("date", "has_log", "mood", "expense_count", "expense_total", "expense_amounts")
 
-    /** Header names: no comma, quote or line break; blank becomes `habit_<n>`; duplicates get ` (2)`, ` (3)`. */
+    // The names are used as CSV headers.
     fun uniqueHabitNames(rawNames: List<String>): List<String> {
         val used = FIXED_COLUMNS.toMutableSet()
         return rawNames.mapIndexed { index, raw ->
@@ -61,10 +49,7 @@ object DeviceDataCsv {
         }
     }
 
-    /**
-     * Builds the snapshot for [days] (contiguous, as from `buildDailyDataRange`). Habits created after the last
-     * day are left out (they have no cell in the window); the rest keep [habits]' order.
-     */
+    // Habits created after the last day are left out.
     fun snapshotOf(
         habits: List<HabitEntity>,
         days: List<DailyData>,
@@ -124,7 +109,7 @@ object DeviceDataCsv {
         val names = header.drop(FIXED_COLUMNS.size)
 
         val days = lines.drop(1).map { line ->
-            // Kotlin's split keeps trailing empty cells (habits not created yet).
+            // split keeps the empty cells at the end (habits not created yet)
             val parts = line.split(',')
             require(parts.size == header.size) { "bad row: $line" }
             val amounts = parts[5].takeIf { it.isNotEmpty() }?.split(';')?.map { it.toDouble() }.orEmpty()
@@ -159,11 +144,8 @@ object DeviceDataCsv {
         return DeviceDataSnapshot(habits, days)
     }
 
-    /**
-     * SHA-256 over what the strategies see: per day the date, mood, expense count, expense total (6 decimals,
-     * so summation order does not matter) and each habit's [DailyData.completionFor] in [habitIdsInColumnOrder].
-     * Habit ids differ after a reload, so habits are identified by column position.
-     */
+    // Hash of the data the strategies see. Totals are rounded so the order of summing does not matter.
+    // Habits go by column position because ids change after a reload.
     fun fingerprint(days: List<DailyData>, habitIdsInColumnOrder: List<Long>): String {
         val canonical = buildString {
             days.forEach { day ->
@@ -187,7 +169,6 @@ object DeviceDataCsv {
         return digest.joinToString("") { "%02x".format(it) }
     }
 
-    /** Flat JSON written next to the CSV; the evaluation test checks [fingerprint] after reloading the CSV. */
     fun summaryJson(snapshot: DeviceDataSnapshot, fingerprint: String, exportedAt: String): String {
         val days = snapshot.days
         val fields = linkedMapOf<String, Any>(

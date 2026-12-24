@@ -17,7 +17,6 @@ object HabitPredictionFeatureSchema {
         "active_habit_completion_rate"
     )
 
-    /** One-hot of the target day's ISO weekday, Monday first. */
     val TARGET_FEATURE_NAMES = listOf(
         "target_weekday_mon", "target_weekday_tue", "target_weekday_wed", "target_weekday_thu",
         "target_weekday_fri", "target_weekday_sat", "target_weekday_sun"
@@ -36,7 +35,6 @@ object HabitPredictionFeatureSchema {
 object ClusteringFeatureSchema {
     const val VERSION = 2
     const val DIMENSION = 4
-    /** Imputed mood when no mood is logged anywhere in the run. */
     const val DEFAULT_MOOD = 3f
 
     val FEATURE_NAMES = listOf(

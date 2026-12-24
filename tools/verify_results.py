@@ -1,14 +1,9 @@
 #!/usr/bin/env python3
 """
-Recompute the result tables in docs/PIPELINE_OVERVIEW.md from the device CSVs in docs/results/.
-Real-data runs (Daylio, this phone's export) also re-run tools/real_data_report.py's re-tune from the
-local per-sample CSV and assert it reproduces the committed tools/reports/<dataset>_threshold_report.json.
+Recomputes the result tables in docs/PIPELINE_OVERVIEW.md from the CSVs in docs/results/.
+With the local samples it also checks the committed threshold reports.
 
-Read-only: prints per-scenario means +/- SD (sample SD, as MetricSummaries), seed wins (strictly
-better, Brier lower), base rates, predicted-complete shares, latency medians, and the clustering /
-correlation detection summary. Compare the output with the doc after every new device run.
-
-Usage: python3 tools/verify_results.py [results_dir]   (default: docs/results)
+Usage: python3 tools/verify_results.py [results_dir]
 """
 import csv
 import json
@@ -30,7 +25,7 @@ def sd(xs):
 
 
 def eval_groups(rows):
-    """scenario -> strategy -> list of (seed, metrics)"""
+    """scenario -> strategy -> [(seed, metrics)]"""
     out = defaultdict(lambda: defaultdict(list))
     for r in rows:
         lab = r["runLabel"]
@@ -127,9 +122,7 @@ def report_clustering(name):
 
 
 def report_real_data(dataset, runs_name, links_name, samples_name):
-    """Real-data evaluation (DaylioEvaluationInstrumentedTest: dataset "daylio";
-    DeviceDataEvaluationInstrumentedTest: dataset "device"). Rows are labelled <dataset>-eval / -cluster.
-    The per-sample CSV is local-only (docs/results/local/); without it the re-tune check is skipped."""
+    """The re-tune check is skipped without the local samples CSV."""
     from real_data_report import default_report_path, link_tables, load_csv, print_links, retune
 
     runs_path = RES / f"{runs_name}.csv"

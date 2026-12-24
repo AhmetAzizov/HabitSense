@@ -31,14 +31,8 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 
-/**
- * Evaluation steps shared by the real-data tests (Daylio, on-device export): walk-forward prediction,
- * clustering quality, and correlation on full / half1 / half2 windows. No quality gates (no ground truth),
- * structure checks only.
- *
- * Rows get `runLabel = <labelPrefix>-eval | -cluster | -corr-<window>` and `parameters.dataset = datasetName`.
- * Exports `<filePrefix>_prediction_samples` (local-only, never committed) and `<filePrefix>_links`.
- */
+// Shared by the Daylio and device tests. Only checks structure, there is no ground truth.
+// The prediction_samples export is local only, never commit it.
 class RealDataEvaluation(
     private val context: Context,
     private val strategyExecutor: StrategyExecutor,
@@ -52,8 +46,6 @@ class RealDataEvaluation(
         val mode: StrategyMode?,
         val featureSchemaVersion: Int
     )
-
-    // ---------- prediction ----------
 
     suspend fun runPrediction(
         daily: List<DailyData>,
@@ -100,8 +92,7 @@ class RealDataEvaluation(
                         predictionQuality(requireNotNull(samples), nameById)
                     }
                 ) {
-                    // The block returns a PredictorEvaluation so the run summary records fallbacks as the
-                    // synthetic eval rows do; the per-sample list is kept for per-habit metrics and export.
+                    // Returns a PredictorEvaluation so fallbacks are logged like in the synthetic runs.
                     val result = evaluator.collectSamples(
                         listOf(spec.predictor),
                         daily,
@@ -174,8 +165,6 @@ class RealDataEvaluation(
             }
         }
 
-    // ---------- clustering ----------
-
     suspend fun runClustering(daily: List<DailyData>, habitIds: List<Long>): Map<String, Double> {
         val silhouettes = linkedMapOf<String, Double>()
         listOf(
@@ -218,13 +207,7 @@ class RealDataEvaluation(
         return silhouettes
     }
 
-    // ---------- correlation ----------
-
-    /**
-     * Exported Spearman pairs: mood ~ habit and habit ~ habit always; pairs with `expense_total` /
-     * `expense_count` only when the data has expenses (otherwise they are constant, ρ = 0).
-     * `habit_completion_rate` is never exported.
-     */
+    // Expense pairs are exported only if there are expenses, otherwise they are constant.
     suspend fun runCorrelation(
         daily: List<DailyData>,
         habitIds: List<Long>,
@@ -313,14 +296,12 @@ class RealDataEvaluation(
     private fun isExportedVariable(variable: String, hasExpenses: Boolean) =
         variable == "mood" || HABIT_VARIABLE.matches(variable) || (hasExpenses && variable in EXPENSE_VARIABLES)
 
-    /** habit_3 -> meditation, habit_3_done -> meditation_done; other names unchanged. */
+    // habit_3 -> meditation, habit_3_done -> meditation_done
     private fun displayName(variable: String, nameById: Map<Long, String>): String {
         val match = HABIT_ITEM.matchEntire(variable) ?: return variable
         val name = nameById.getValue(match.groupValues[1].toLong())
         return name + match.groupValues[2]
     }
-
-    // ---------- summary ----------
 
     fun logSummary(
         title: String,

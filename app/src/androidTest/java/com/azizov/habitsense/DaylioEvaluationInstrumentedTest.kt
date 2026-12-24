@@ -22,13 +22,8 @@ import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
 
-/**
- * Real-world evaluation on one user's Daylio log (evaluation only, no quality gates: there is no ground truth).
- *
- * Reads the gitignored asset made by tools/daylio_preprocess.py; skipped when it is missing.
- * Writes `daylio-*` rows to an in-memory database and exports daylio_runs, daylio_prediction_samples
- * (local-only, never committed) and daylio_links. The evaluation steps live in [RealDataEvaluation].
- */
+// Skipped without the local Daylio CSV (made by tools/daylio_preprocess.py). No quality gates, there is no ground truth.
+// The license forbids sharing the data, so never commit that CSV or daylio_prediction_samples.
 @RunWith(AndroidJUnit4::class)
 class DaylioEvaluationInstrumentedTest {
     private lateinit var context: Context
@@ -40,7 +35,7 @@ class DaylioEvaluationInstrumentedTest {
         val habitNames: List<String>,
         val dates: List<String>,
         val moods: List<Int>,
-        /** habit name -> one cell per date: null before creation, else completed. */
+        // null = habit not created yet
         val cells: Map<String, List<Boolean?>>
     )
 
@@ -103,8 +98,6 @@ class DaylioEvaluationInstrumentedTest {
         evaluation.logSummary("Daylio", predictionResults, silhouettes, links)
     }
 
-    // ---------- data ----------
-
     private fun loadDatasetOrSkip(): DaylioDataset {
         val assets = InstrumentationRegistry.getInstrumentation().context.assets
         val present = assets.list(ASSET_DIR)?.contains(ASSET_FILE) == true
@@ -123,7 +116,7 @@ class DaylioEvaluationInstrumentedTest {
         val moods = mutableListOf<Int>()
         val cells = habitNames.associateWith { mutableListOf<Boolean?>() }
         lines.drop(1).forEach { line ->
-            // Kotlin's split keeps trailing empty cells (habits not created yet).
+            // split keeps the empty cells at the end (habits not created yet)
             val parts = line.split(',')
             assertEquals("bad row: $line", header.size, parts.size)
             dates += parts[0]

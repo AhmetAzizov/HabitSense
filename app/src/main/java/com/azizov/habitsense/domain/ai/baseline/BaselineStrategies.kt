@@ -51,9 +51,6 @@ class MovingAverageHabitPredictor(
     }
 }
 
-/**
- * Rule-based day labels. High-spend uses the median daily [DailyData.expenseTotal] of the input [dailyData].
- */
 class HeuristicDayClusterer : DayClusterer {
     override val strategyName: String = "HeuristicRules"
     override val strategyVersion: String = "2.0"

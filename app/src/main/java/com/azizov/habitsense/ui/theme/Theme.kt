@@ -74,10 +74,7 @@ private val DarkColorScheme = darkColorScheme(
     surfaceDim = DarkBackground,
 )
 
-/**
- * App theme. Dynamic (wallpaper) color is off by default so every device, and every thesis
- * screenshot, shows the same palette; wallpaper-derived light schemes are often too pale.
- */
+// Dynamic color is off so thesis screenshots look the same on every device.
 @Composable
 fun HabitSenseTheme(
     darkTheme: Boolean = isSystemInDarkTheme(),

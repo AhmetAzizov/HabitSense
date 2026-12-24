@@ -26,7 +26,7 @@ data class DayClusterInsight(
     val clusterCount: Int,
     val strategyName: String,
     val strategyVersion: String,
-    /** Centroids in standardized feature space (ClusteringFeatureSchema order); empty for rule-based clusterers. */
+    // In standardized units, empty for rule-based clusterers
     val centroids: List<List<Float>> = emptyList(),
     val inertia: Double? = null,
     val iterations: Int? = null,

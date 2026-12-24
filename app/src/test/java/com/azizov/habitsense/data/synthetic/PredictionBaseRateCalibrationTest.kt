@@ -9,14 +9,8 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
-/**
- * Checks that every [PredictionAblationScenarios] constant gives the same completion base rate as `full`
- * on the calibration seeds. On failure the message prints the recalibrated `habitCompletionProbability`.
- *
- * The ENRICHED timeline is simulated without Room, mirroring [SyntheticDataGenerator]: `Random(seed)`,
- * default habits with staggered creation dates, then [SyntheticBehaviorEngine] day by day. The base rate is
- * what `HabitPredictionEvaluator` scores: completed / active habit-days from the eval start.
- */
+// Checks that every scenario has the same completion rate as full. If not, the message has the new value.
+// Repeats the SyntheticDataGenerator steps without Room.
 class PredictionBaseRateCalibrationTest {
 
     private val baseConfig = SyntheticDataConfig(
@@ -59,8 +53,7 @@ class PredictionBaseRateCalibrationTest {
 
     @Test
     fun weekdayScaleZero_zeroesOnlyOffsets_andKeepsRandomStream() {
-        // "Other" takes the random-offset branch, so it consumes draws; the habit after it shows that
-        // later draws are unchanged when the scale is 0.
+        // "Other" uses random offsets, so the habit after it shows that later draws do not change.
         val habits = listOf(
             HabitEntity(id = 1L, name = "Exercise", createdAtDateString = "2026-01-01"),
             HabitEntity(id = 2L, name = "Other", createdAtDateString = "2026-01-01"),
@@ -82,7 +75,7 @@ class PredictionBaseRateCalibrationTest {
         }
     }
 
-    /** Bisection on p: with fixed seeds the random stream does not depend on p, and outcomes are monotone in it. */
+    // Bisection works because the completion rate only goes up with p when the seeds are fixed.
     private fun calibrate(scenario: PredictionAblationScenario, target: Double): Double {
         val ablated = scenario.ablate(baseConfig)
         var low = 0.01

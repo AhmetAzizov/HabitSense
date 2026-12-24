@@ -16,7 +16,6 @@ class HabitSenseApplication : Application() {
     lateinit var dailyDataRepository: DailyDataRepository
         private set
 
-    /** Process-lifetime owner of the TFLite interpreter. */
     lateinit var strategyFactory: StrategyFactory
         private set
 

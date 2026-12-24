@@ -79,8 +79,6 @@ class StrategyPipelineInstrumentedTest {
         database.close()
     }
 
-    // --- Smoke: components run without crashing ---
-
     @Test
     fun enrichedSynthetic_seedsRoom_andRespectsActiveHabits() = runBlocking {
         seedShortEnrichedDataset()
@@ -236,8 +234,6 @@ class StrategyPipelineInstrumentedTest {
         assertNotNull(logged.nativeHeapDeltaKb)
     }
 
-    // --- Correctness: matches intended semantics ---
-
     @Test
     fun datasetExport_labelsMatchRoomGroundTruth() = runBlocking {
         seedShortEnrichedDataset()
@@ -321,10 +317,6 @@ class StrategyPipelineInstrumentedTest {
         }
     }
 
-    /**
-     * Simulates what Insights will do: for many calendar days, predict from prior history
-     * and check predictions against what Room stored for that day.
-     */
     @Test
     fun insightsWorkflow_multiDayPrediction_tfliteIsNotConstant() = runBlocking {
         seedShortEnrichedDataset()

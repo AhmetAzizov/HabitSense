@@ -46,9 +46,7 @@ class TfliteHabitPredictor(
     private val loadResult: LoadResult = load(context)
     private val interpreter: Interpreter? = loadResult.interpreter
     val isModelLoaded: Boolean get() = interpreter != null
-    /** Decision threshold from metadata; null when the model is not loaded. */
     val decisionThreshold: Float? = loadResult.metadata?.decisionThreshold?.takeIf { interpreter != null }
-    /** Why the model is not used, for diagnostics; null when loaded. */
     val loadFailureReason: String? = loadResult.failureReason
 
     private fun load(context: Context): LoadResult {
@@ -89,7 +87,7 @@ class TfliteHabitPredictor(
         return LoadResult(interpreter, metadata, null)
     }
 
-    /** Synchronized because the TFLite Interpreter is not thread-safe and is shared via StrategyFactory. */
+    // The TFLite Interpreter is not thread-safe.
     @Synchronized
     override fun predict(
         history: List<DailyData>,
@@ -269,7 +267,7 @@ class KMeansDayClusterer(
             val total = distances.sum()
             if (total == 0f) break
             var pick = random.nextFloat() * total
-            // Points at distance 0 already coincide with a centroid and must never be picked again.
+            // Points at distance 0 are already centroids, do not pick them again.
             var selectedIndex = distances.indexOfLast { it > 0f }
             for (i in distances.indices) {
                 if (distances[i] == 0f) continue
@@ -320,9 +318,7 @@ class KMeansDayClusterer(
     private fun euclideanDistance(a: FloatArray, b: FloatArray): Float = sqrt(squaredDistance(a, b))
 }
 
-/**
- * Mines 1-to-1 association rules. Support, confidence and lift use only days where both rule variables were observed.
- */
+// Support, confidence and lift only count days where both variables were observed.
 class AprioriCorrelationAnalyzer(
     private val minSupport: Float = 0.15f,
     private val minConfidence: Float = 0.6f,

@@ -11,7 +11,7 @@ class PredictionMetricsTest {
 
     @Test
     fun thresholdMetrics_usePredictorDecision_notProbability() {
-        // A predictor with a 0.3 threshold: 0.4 is "complete", 0.2 is "missed".
+        // With a 0.3 threshold, 0.4 counts as complete.
         val samples = listOf(
             PredictionSample(true, 0.4f, predicted = true),
             PredictionSample(false, 0.2f, predicted = false)
@@ -57,7 +57,7 @@ class PredictionMetricsTest {
             sample(false, 0.3f),
             sample(false, 0.7f)
         )
-        // 4 positive-negative pairs: 2 ranked correctly, 2 tied -> (2 + 2 * 0.5) / 4.
+        // 4 pairs: 2 ranked right, 2 tied -> (2 + 2 * 0.5) / 4
         val metrics = PredictionMetrics.compute(samples)
         assertEquals(0.75f, metrics.auc!!, 0.0001f)
     }

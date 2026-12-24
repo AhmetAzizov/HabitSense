@@ -13,10 +13,7 @@ enum class StrategyMode {
     COMPLEX
 }
 
-/**
- * Owns the single TfliteHabitPredictor (and its native interpreter). Callers must not close predictors
- * returned by [habitPredictor]; call [close] on the factory instead.
- */
+// Owns the TFLite predictor. Close the factory, not the predictor.
 class StrategyFactory(private val context: Context) : AutoCloseable {
     private var tflitePredictor: TfliteHabitPredictor? = null
 
@@ -26,7 +23,6 @@ class StrategyFactory(private val context: Context) : AutoCloseable {
         StrategyMode.COMPLEX -> tflitePredictor ?: TfliteHabitPredictor(context).also { tflitePredictor = it }
     }
 
-    /** Closes the cached TFLite predictor; a later COMPLEX request creates a fresh one. */
     @Synchronized
     override fun close() {
         tflitePredictor?.close()

@@ -1,9 +1,5 @@
 #!/usr/bin/env python3
-"""
-Train habit_predictor.tflite from HabitSense exported CSV (schema v2, 49 features).
-
-Install: pip install -r tools/requirements.txt
-"""
+"""Trains habit_predictor.tflite from the exported CSV (schema v2, 49 features)."""
 
 from __future__ import annotations
 

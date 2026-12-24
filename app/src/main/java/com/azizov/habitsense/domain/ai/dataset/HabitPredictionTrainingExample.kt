@@ -2,9 +2,6 @@ package com.azizov.habitsense.domain.ai.dataset
 
 import com.azizov.habitsense.domain.model.HabitPredictionFeatureSchema
 
-/**
- * One supervised row: trailing history encoded as [features], label is completion on [targetDateString].
- */
 data class HabitPredictionTrainingExample(
     val targetDateString: String,
     val habitId: Long,

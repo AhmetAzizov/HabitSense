@@ -14,22 +14,16 @@ data class DeviceDataExportResult(
     val dayCount: Int,
     val habitCount: Int,
     val fingerprint: String,
-    /** App-private copy; `adb pull` it into the gitignored androidTest/assets/device/ for the evaluation test. */
     val privatePath: String,
-    /** Timestamped copies in Downloads/HabitSense, for archiving. */
     val downloadsLabels: List<String>
 )
 
-/**
- * Debug-only export of the on-device database (earliest data day..yesterday) for offline evaluation.
- * Writes [CSV_FILE] and [SUMMARY_FILE] to the app's external files dir ([EXPORT_DIR]), overwriting the
- * previous export, plus timestamped copies in Downloads/HabitSense. Runs no analytics.
- */
+// Debug export of all data up to yesterday. The private copy is overwritten each time.
 class DeviceDataExporter(
     private val context: Context,
     private val repository: DailyDataRepository
 ) {
-    /** Throws [IllegalStateException] when there is no data up to yesterday. Call off the main thread. */
+    // Do not call on the main thread.
     suspend fun export(todayDateString: String): DeviceDataExportResult {
         val end = DateStringUtils.minusDays(todayDateString, 1)
         val start = repository.getEarliestDateString()?.takeIf { it <= end }
@@ -58,7 +52,7 @@ class DeviceDataExporter(
         val csvFile = File(dir, CSV_FILE).apply { writeText(csv) }
         File(dir, SUMMARY_FILE).writeText(summary)
 
-        // A reinstalled app cannot replace a Downloads file it created before, so each export gets a unique name.
+        // A reinstalled app cannot replace its old Downloads files, so the name has to be unique.
         val stamp = SimpleDateFormat("yyyyMMdd_HHmmss", Locale.US).format(now)
         val downloads = DownloadsDatasetExporter(context)
         val labels = listOf(

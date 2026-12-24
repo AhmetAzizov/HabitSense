@@ -1,13 +1,7 @@
 #!/usr/bin/env python3
 """
-Evaluation only: give MovingAverage the same validation-tuned decision threshold that TFLite gets.
-
-Reads the training export CSV, uses the same date split as train_habit_predictor.py
-(time_based_split, 60/20/20), computes MovingAverage from the 7-day history columns, picks its
-threshold on the validation dates with choose_threshold (the function that picked TFLite's 0.79),
-and reports test metrics at 0.5 and at the tuned threshold.
-
-It never trains and never writes the model, its metadata, or the training report. No TensorFlow needed.
+Tunes a threshold for MovingAverage the same way as for TFLite and compares it with 0.5.
+Evaluation only, the model is not changed.
 
 Usage: python3 tools/evaluate_moving_average_threshold.py --csv ~/Downloads/habit_prediction_train.csv
 """
@@ -71,7 +65,7 @@ def main() -> int:
 
     report = {
         "source": "evaluate_moving_average_threshold.py (evaluation only, no training)",
-        # File name only: an absolute path would put the local home directory into a committed report.
+        # File name only, so the report has no local path.
         "csv": args.csv.name,
         "dates": split["dates"],
         "tunedThreshold": threshold,

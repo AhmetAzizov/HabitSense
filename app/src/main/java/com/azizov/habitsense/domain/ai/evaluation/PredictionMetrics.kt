@@ -5,9 +5,8 @@ import kotlin.math.sqrt
 data class PredictionSample(
     val label: Boolean,
     val probability: Float,
-    /** The predictor's own decision ([com.azizov.habitsense.domain.ai.model.HabitPrediction.predictedComplete]); threshold metrics use this, not [probability]. */
+    // The predictor's own decision. Threshold metrics use this, not probability.
     val predicted: Boolean,
-    /** Target day and habit, filled by [HabitPredictionEvaluator.collectSamples]; metrics ignore them. */
     val targetDate: String = "",
     val habitId: Long = 0L
 )
@@ -96,9 +95,7 @@ object PredictionMetrics {
         )
     }
 
-    /**
-     * Rank-based AUC with average ranks for tied scores (same convention as validation tooling).
-     */
+    // Tied scores get the average rank.
     internal fun rankAuc(labels: List<Boolean>, scores: List<Float>): Float? {
         require(labels.size == scores.size)
         if (labels.size < 2) return null

@@ -11,7 +11,7 @@ import java.time.DayOfWeek
 internal data class HabitBehaviorProfile(
     val baseLogit: Float,
     val moodSensitivity: Float,
-    /** Index 0 = Monday … 6 = Sunday (ISO [DayOfWeek]). */
+    // Monday first
     val weekdayLogitOffsets: FloatArray
 )
 
@@ -21,9 +21,6 @@ internal data class SimulatedDay(
     val habitCompletions: Map<Long, Boolean>
 )
 
-/**
- * Stateful simulator for one user timeline. Pure Kotlin (no Room) for unit tests and thesis docs.
- */
 internal class SyntheticBehaviorEngine(
     private val config: SyntheticDataConfig,
     private val habitProfiles: Map<Long, HabitBehaviorProfile>,

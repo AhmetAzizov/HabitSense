@@ -301,7 +301,7 @@ private fun PredictionRow(item: PredictionItem) {
             style = MaterialTheme.typography.bodyMedium,
             modifier = Modifier.weight(1f),
         )
-        // The verdict is the strategy's own predictedComplete; never re-thresholded here.
+        // Uses the strategy's own decision, no extra threshold here.
         val colors = MaterialTheme.colorScheme
         Surface(
             shape = RoundedCornerShape(50),

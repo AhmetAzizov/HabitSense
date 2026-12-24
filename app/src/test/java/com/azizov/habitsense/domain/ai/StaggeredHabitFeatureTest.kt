@@ -17,10 +17,7 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
-/**
- * One timeline where habit 2 does not exist on the first day.
- * Each analytics path must treat that day as "not applicable", not "missed".
- */
+// Habit 2 does not exist on the first day, so that day must not count as missed.
 class StaggeredHabitFeatureTest {
     private val habitIds = listOf(1L, 2L)
     private val timeline = listOf(

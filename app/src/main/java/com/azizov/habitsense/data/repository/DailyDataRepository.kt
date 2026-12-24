@@ -105,7 +105,6 @@ class DailyDataRepository(
         expenseLogDao.getEarliestDate()
     ).minOrNull()
 
-    /** Each day's expense amounts in insertion (id) order; for the debug device-data export. */
     suspend fun getExpenseAmountsByDate(startDate: String, endDate: String): Map<String, List<Double>> {
         requireValidRange(startDate, endDate)
         return expenseLogDao.getBetweenDates(startDate, endDate)
@@ -113,7 +112,6 @@ class DailyDataRepository(
             .groupBy({ it.dateString }, { it.amount })
     }
 
-    /** Dates with at least one habit_logs row (done or not); for the debug device-data export. */
     suspend fun getHabitLogDates(startDate: String, endDate: String): Set<String> {
         requireValidRange(startDate, endDate)
         return habitLogDao.getBetweenDates(startDate, endDate).mapTo(mutableSetOf()) { it.dateString }

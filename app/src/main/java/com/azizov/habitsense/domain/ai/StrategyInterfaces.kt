@@ -9,10 +9,7 @@ interface HabitPredictor {
     val strategyName: String
     val strategyVersion: String
 
-    /**
-     * Predict per-habit completion for [targetDateString] using trailing history.
-     * [history] must be sorted ascending by date and exclude [targetDateString].
-     */
+    // history must be sorted by date and must not include the target day.
     fun predict(
         history: List<DailyData>,
         targetDateString: String,

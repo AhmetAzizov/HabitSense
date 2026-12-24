@@ -27,20 +27,8 @@ import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
 
-/**
- * Real-world evaluation on this phone's own data (evaluation only, no quality gates).
- *
- * Reads the export written by the debug **Export device data** button (Insights tab), copied into the gitignored
- * asset folder `app/src/androidTest/assets/device/` (`device_data.csv` + `device_data_summary.json`, or exactly
- * one timestamped pair `device_data_<stamp>.csv` + `device_data_summary_<stamp>.json` from Downloads), as the
- * Daylio test reads its asset; skipped when it is missing. It never opens `habitsense.db`: the CSV is loaded
- * through the repository into an in-memory database, and the reloaded `DailyData` must match the export's
- * fingerprint before anything is evaluated.
- *
- * Writes `device-*` rows and exports device_runs, device_prediction_samples and device_links. All three hold
- * personal data: the per-sample CSV stays in the gitignored docs/results/local/; runs, links and the summary JSON
- * are aggregates that may be committed to docs/results/.
- */
+// Skipped without an export in androidTest/assets/device/ (Export device data on the Insights tab).
+// The export and device_prediction_samples are personal data, never commit them.
 @RunWith(AndroidJUnit4::class)
 class DeviceDataEvaluationInstrumentedTest {
     private lateinit var context: Context
@@ -108,7 +96,7 @@ class DeviceDataEvaluationInstrumentedTest {
             snapshot.days.size > MIN_DAYS
         )
 
-        // Load through the repository so every row is re-validated.
+        // Goes through the repository so every row is validated again.
         val habitIds = snapshot.habits.map { dailyDataRepository.addHabit(it.name, it.createdAtDateString) }
         snapshot.days.forEach { day ->
             day.mood?.let { dailyDataRepository.setMood(day.dateString, it) }
@@ -147,10 +135,7 @@ class DeviceDataEvaluationInstrumentedTest {
         evaluation.logSummary("Device", predictionResults, silhouettes, links)
     }
 
-    /**
-     * The fixed-name pair if present, else the single timestamped pair; null when there is none.
-     * Several timestamped exports, or a CSV without its summary, fail instead of picking one silently.
-     */
+    // Fails if there are several timestamped exports instead of picking one.
     private fun exportPair(files: Set<String>): Pair<String, String>? {
         if (DeviceDataExporter.CSV_FILE in files || DeviceDataExporter.SUMMARY_FILE in files) {
             assertTrue(
@@ -172,7 +157,7 @@ class DeviceDataEvaluationInstrumentedTest {
         private val STAMPED_CSV = Regex("device_data_(\\d{8}_\\d{6})\\.csv")
         private const val TAG = "HabitSenseDevice"
         private const val ASSET_DIR = "device"
-        /** 7 history days for the first prediction, and halves of at least a week. */
+        // 7 days of history and at least a week in each half
         private const val MIN_DAYS = 14
     }
 }

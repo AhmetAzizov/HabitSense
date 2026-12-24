@@ -218,8 +218,7 @@ class ClusteringCorrelationEvaluationInstrumentedTest {
                         logClusterSeedRow(seed, clusterer.strategyName, quality, exec.result)
                     }
 
-                    // Repeated warm timing, same pattern as PredictionEvaluationInstrumentedTest:
-                    // 5 untimed calls, then 20 timed calls per method. Latency does not depend on the scenario.
+                    // 5 warm-up calls, then 20 timed ones. Latency does not depend on the scenario.
                     listOf(
                         LatencySpec(StrategyTask.CORRELATION, spearman.strategyName, spearman.strategyVersion, StrategyMode.BASELINE, 0) {
                             spearman.analyze(dailyRange, habitIds)
@@ -364,7 +363,7 @@ class ClusteringCorrelationEvaluationInstrumentedTest {
         assertEquals(60, corrRows.size)
         assertEquals(20, clusterRows.size)
 
-        // 10 seeds x 2 methods x LATENCY_TIMED_RUNS per task
+        // 2 tasks x 2 methods x 10 seeds
         val latencyRows = (allCorrRows + allClusterRows).filter(::isLatency)
         assertEquals(2 * 2 * 10 * LATENCY_TIMED_RUNS, latencyRows.size)
         latencyRows.forEach { row ->

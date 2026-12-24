@@ -90,7 +90,6 @@ private val NameRules: List<Pair<Set<DayTrait>, String>> = listOf(
     emptySet<DayTrait>() to "Typical days",
 )
 
-/** Readable names for day types, in the same order as [profiles]. */
 internal fun dayTypeNames(profiles: List<DayTypeProfile>): List<String> {
     class Named(val base: String, val unused: List<DayTrait>, val fixed: Boolean)
 
@@ -129,7 +128,7 @@ internal fun dayTypeNames(profiles: List<DayTypeProfile>): List<String> {
 
 data class CalendarCell(val dateString: String, val typeIndex: Int?)
 
-/** Weeks as columns of 7 cells, Monday to Sunday; padding cells are null. */
+// Columns are weeks from Monday to Sunday, null cells are padding.
 internal fun calendarWeeks(
     dates: List<String>,
     typeIndexByDate: Map<String, Int>,

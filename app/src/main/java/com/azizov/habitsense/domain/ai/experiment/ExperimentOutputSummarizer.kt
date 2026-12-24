@@ -9,7 +9,7 @@ data class ExperimentOutputSummary(
     val resultType: String,
     val resolvedStrategyName: String,
     val fallbackUsed: Boolean,
-    /** Values are String, Number, Boolean, or Map<String, Int>. */
+    // Values are String, Number, Boolean or Map<String, Int>.
     val details: Map<String, Any>
 )
 

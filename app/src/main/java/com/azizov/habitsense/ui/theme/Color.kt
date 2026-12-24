@@ -2,10 +2,8 @@ package com.azizov.habitsense.ui.theme
 
 import androidx.compose.ui.graphics.Color
 
-// Fixed brand palette (blue primary, burnt-orange tertiary for negative or "unlikely" states).
-// Light text roles are chosen for at least 4.5:1 contrast on their containers.
+// Light text colors have at least 4.5:1 contrast on their containers.
 
-// Light
 val LightPrimary = Color(0xFF2E5AAC)
 val LightOnPrimary = Color(0xFFFFFFFF)
 val LightPrimaryContainer = Color(0xFFD3E2FF)
@@ -30,7 +28,6 @@ val LightSurfaceContainer = Color(0xFFECEEF3)
 val LightSurfaceContainerHigh = Color(0xFFE6E8EE)
 val LightSurfaceContainerHighest = Color(0xFFDFE2E8)
 
-// Dark
 val DarkPrimary = Color(0xFFA8C7FF)
 val DarkOnPrimary = Color(0xFF002F65)
 val DarkPrimaryContainer = Color(0xFF13448F)

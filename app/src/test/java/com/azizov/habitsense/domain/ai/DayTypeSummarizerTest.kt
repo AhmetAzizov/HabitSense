@@ -47,7 +47,7 @@ class DayTypeSummarizerTest {
         assertTrue(DayTrait.LOW_SPEND in good.traits)
 
         val bad = profiles.first { it.clusterId == 1 }
-        // Day 4 has no mood and no active habit: excluded from those means, counted in spend.
+        // Day 4 has no mood and no active habit, so it only counts for spend.
         assertEquals(1f, bad.averageMood!!, 0.001f)
         assertEquals(0f, bad.averageCompletion!!, 0.001f)
         assertEquals(40.0, bad.averageSpend, 0.001)

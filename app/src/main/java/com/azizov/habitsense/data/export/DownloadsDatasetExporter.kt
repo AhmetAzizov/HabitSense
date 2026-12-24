@@ -14,9 +14,6 @@ data class DownloadsCopyResult(
     val locationLabel: String
 )
 
-/**
- * Copies export files into public Downloads so they appear in Samsung My Files / Files.
- */
 class DownloadsDatasetExporter(private val context: Context) {
     fun copyToDownloads(sourceFile: File): DownloadsCopyResult {
         require(sourceFile.exists()) { "Source file does not exist: ${sourceFile.absolutePath}" }

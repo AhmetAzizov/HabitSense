@@ -5,11 +5,7 @@ import com.azizov.habitsense.domain.model.DailyData
 import com.azizov.habitsense.domain.model.HabitPredictionFeatureSchema
 import com.azizov.habitsense.domain.util.DateStringUtils
 
-/**
- * Builds labeled training rows from ascending [DailyData], matching [HabitPredictor] semantics:
- * history excludes the target day; inactive habits on the target day are skipped.
- * Target days with fewer than [minHistoryDays] earlier days in the input are skipped.
- */
+// Skips habits that are not active yet and days with less than minHistoryDays of history.
 class HabitPredictionDatasetBuilder(
     private val featureBuilder: HabitPredictionFeatureBuilder = HabitPredictionFeatureBuilder(),
     private val minHistoryDays: Int = HabitPredictionFeatureSchema.MIN_HISTORY_DAYS

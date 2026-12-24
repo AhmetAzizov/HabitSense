@@ -5,10 +5,7 @@ import com.azizov.habitsense.domain.model.DailyData
 import kotlin.math.sqrt
 
 class ClusteringFeatureBuilder {
-    /**
-     * Raw features per day in [ClusteringFeatureSchema.FEATURE_NAMES] order.
-     * Missing mood is imputed with the mean logged mood of [days] ([ClusteringFeatureSchema.DEFAULT_MOOD] if none is logged).
-     */
+    // Days without a mood get the mean mood of the run, or DEFAULT_MOOD if there is none.
     fun buildAll(days: List<DailyData>): List<FloatArray> {
         if (days.isEmpty()) return emptyList()
         val imputedMood = imputedMoodForRun(days)
@@ -22,7 +19,7 @@ class ClusteringFeatureBuilder {
         }
     }
 
-    /** [buildAll], then z-score each column over [days] using population SD; a column with SD 0 becomes all 0f. */
+    // z-score with population SD, a column with SD 0 becomes all 0
     fun buildStandardized(days: List<DailyData>): List<FloatArray> {
         val raw = buildAll(days)
         if (raw.isEmpty()) return emptyList()

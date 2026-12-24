@@ -7,11 +7,9 @@ import kotlin.math.sqrt
 
 data class ClusteringQualityResult(
     val dayCount: Int,
-    /** Distinct cluster ids actually used by the assignments. */
     val clusterCount: Int,
-    /** Mean silhouette in standardized ClusteringFeatureSchema space; null when fewer than 2 or as many clusters as days. */
+    // null with fewer than 2 clusters or when every day is its own cluster
     val silhouette: Double?,
-    /** label -> share of days, sums to 1. */
     val labelShares: Map<String, Double>,
     val largestLabelShare: Double
 )

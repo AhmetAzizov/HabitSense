@@ -13,14 +13,10 @@ object Statistics {
     private const val A4 = -1.453152027
     private const val A5 = 1.061405429
 
-    /** Standard normal CDF via the Abramowitz-Stegun 7.1.26 erf approximation (abs error < 1.5e-7). */
+    // Abramowitz-Stegun 7.1.26 approximation, error below 1.5e-7
     fun normalCdf(x: Double): Double = 0.5 * (1.0 + erf(x / sqrt(2.0)))
 
-    /**
-     * Two-sided p-value for a Spearman coefficient [rho] over [n] pairs:
-     * z = atanh(|rho|) * sqrt((n - 3) / 1.06), p = 2 * (1 - normalCdf(z)), clamped to [0, 1].
-     * Returns null when n < 4 or rho is NaN; returns 0.0 when |rho| >= 1.
-     */
+    // Two-sided p-value, z = atanh(|rho|) * sqrt((n - 3) / 1.06)
     fun spearmanPValue(rho: Double, n: Int): Double? {
         if (n < 4 || rho.isNaN()) return null
         if (rho == 0.0) return 1.0

@@ -8,7 +8,6 @@ data class HabitPredictorModelMetadata(
     val minHistoryDays: Int,
     val decisionThreshold: Float
 ) {
-    /** null when the model matches the app's HabitPredictionFeatureSchema; otherwise a human-readable reason. */
     fun incompatibilityReason(): String? = when {
         featureSchemaVersion != HabitPredictionFeatureSchema.VERSION ->
             "featureSchemaVersion $featureSchemaVersion != ${HabitPredictionFeatureSchema.VERSION}"

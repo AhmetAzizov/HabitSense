@@ -91,7 +91,6 @@ class PredictionEvaluationInstrumentedTest {
         )
 
         val evaluator = HabitPredictionEvaluator()
-        // scenario name -> seed -> results, in PredictionAblationScenarios.all order
         val resultsByScenario = linkedMapOf<String, Map<Long, List<PredictorEvaluation>>>()
 
         try {
@@ -126,7 +125,7 @@ class PredictionEvaluationInstrumentedTest {
                         movingAverage,
                         tflite
                     ).forEach { spec ->
-                        // Latency does not depend on the data scenario, so it is measured on `full` only.
+                        // Latency does not depend on the scenario, so only full is timed.
                         if (scenario == PredictionAblationScenarios.FULL) {
                             repeat(5) {
                                 spec.predictor.predict(history, targetDate, habitIds)
@@ -198,11 +197,8 @@ class PredictionEvaluationInstrumentedTest {
         }
     }
 
-    /**
-     * The constants are calibrated on seeds 1-20; this checks they still hold on the evaluation seeds, so a
-     * generator change cannot silently put the ablation table at different base rates. 0.02 allows for the
-     * seed-to-seed spread of a 10-seed mean.
-     */
+    // The constants are calibrated on seeds 1-20, so check them on the evaluation seeds too.
+    // 0.02 allows for the spread of a 10-seed mean.
     private fun assertBaseRatesMatched(resultsByScenario: Map<String, Map<Long, List<PredictorEvaluation>>>) {
         fun meanBaseRate(perSeedResults: Map<Long, List<PredictorEvaluation>>) =
             perSeedResults.values.map { it.first().metrics.baseRate }.average()
@@ -274,7 +270,7 @@ class PredictionEvaluationInstrumentedTest {
 
     private suspend fun assertExperimentRunsLogged() {
         val rows = database.experimentRunDao().getByTask(StrategyTask.HABIT_PREDICTION.name)
-        // full: 10 seeds x 3 predictors x (20 latency + 1 eval); every other scenario: 10 x 3 x 1 eval.
+        // full: 10 seeds x 3 predictors x (20 latency + 1 eval), others: 10 x 3 x 1
         val scenarioCount = PredictionAblationScenarios.all.size
         assertEquals(630 + (scenarioCount - 1) * 30, rows.size)
         rows.forEach { row ->
@@ -404,7 +400,7 @@ class PredictionEvaluationInstrumentedTest {
         } else {
             "n/a"
         }
-        // Brier is an error, so lower is better.
+        // Lower Brier is better.
         val brierWins = MetricSummaries.seedsWhereFirstBeatsSecond(b.map { it.brier }, a.map { it.brier })
         Log.i(
             TAG,
@@ -413,11 +409,6 @@ class PredictionEvaluationInstrumentedTest {
         )
     }
 
-    /**
-     * One line per scenario and predictor (means over seeds), then TFLite minus MovingAverage per scenario.
-     * Ablated scenarios are base-rate matched to `full` (see PredictionAblationScenarios), so
-     * threshold metrics stay comparable; AUC and Brier remain the primary metrics.
-     */
     private fun logAblationTable(resultsByScenario: Map<String, Map<Long, List<PredictorEvaluation>>>) {
         Log.i(TAG, "=== ablation table (means over seeds 101-110) ===")
         resultsByScenario.forEach { (scenario, perSeedResults) ->

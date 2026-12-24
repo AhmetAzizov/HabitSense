@@ -8,23 +8,15 @@ enum class DayTrait { HIGH_MOOD, LOW_MOOD, HIGH_SPEND, LOW_SPEND, HIGH_COMPLETIO
 
 data class DayTypeProfile(
     val clusterId: Int,
-    /** Raw strategy label, e.g. "Cluster2" / "BalancedDay". */
     val label: String,
     val dayCount: Int,
-    /** Over days in the cluster with mood != null; null if none. */
     val averageMood: Float?,
-    /** expenseTotal over all matched days in the cluster (0 counts). */
     val averageSpend: Double,
-    /** activeHabitCompletionRate() over days with active habits; null if none. */
     val averageCompletion: Float?,
-    /** Order: mood trait, spend trait, completion trait. */
+    // Order: mood, spend, completion
     val traits: List<DayTrait>,
 )
 
-/**
- * Descriptive only: summarizes raw per-cluster averages and how far they sit from the
- * window average. It does not change assignments and does not read centroids.
- */
 object DayTypeSummarizer {
     const val TRAIT_SD_FRACTION = 0.5
 
@@ -33,7 +25,7 @@ object DayTypeSummarizer {
     fun summarize(insight: DayClusterInsight, dailyData: List<DailyData>): List<DayTypeProfile> {
         if (insight.assignments.isEmpty()) return emptyList()
         val byDate = dailyData.associateBy { it.dateString }
-        // Window statistics use the same days the cluster means can use: assigned days only.
+        // Only assigned days, same as for the cluster means.
         val matched = insight.assignments.mapNotNull { byDate[it.dateString] }
 
         val windowMood = stats(matched.mapNotNull { it.mood?.toDouble() })

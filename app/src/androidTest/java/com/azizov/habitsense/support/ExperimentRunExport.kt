@@ -11,10 +11,7 @@ import java.util.Date
 import java.util.Locale
 
 object ExperimentRunExport {
-    /**
-     * Writes "<baseName>.csv" to experiment_exports and a timestamped copy to the phone's Downloads/HabitSense
-     * (that copy survives the uninstall at the end of connectedDebugAndroidTest). Logs both paths under [tag].
-     */
+    // The Downloads copy survives an app uninstall.
     fun export(context: Context, runs: List<ExperimentRunEntity>, baseName: String, tag: String) {
         val outputDir = context.getExternalFilesDir("experiment_exports")
             ?: error("getExternalFilesDir returned null")
@@ -23,7 +20,7 @@ object ExperimentRunExport {
         val label = baseName.replace('_', ' ')
         Log.i(tag, "$label CSV: ${file.absolutePath}")
 
-        // A reinstalled app cannot replace a Downloads file it created before, so each run gets a unique name.
+        // A reinstalled app cannot replace its old Downloads files, so the name has to be unique.
         val stamp = SimpleDateFormat("yyyyMMdd_HHmmss", Locale.US).format(Date())
         val stampedFile = exporter.export(runs, outputDir, "${baseName}_$stamp")
         val copy = DownloadsDatasetExporter(context).copyToDownloads(stampedFile)
@@ -31,7 +28,6 @@ object ExperimentRunExport {
         Log.i(tag, "$label CSV copied to phone: ${copy.locationLabel}")
     }
 
-    /** Same as [export] for an arbitrary CSV body: "<baseName>.csv" in experiment_exports plus a timestamped Downloads copy. */
     fun exportCsvText(context: Context, csvText: String, baseName: String, tag: String) {
         val outputDir = context.getExternalFilesDir("experiment_exports")
             ?: error("getExternalFilesDir returned null")

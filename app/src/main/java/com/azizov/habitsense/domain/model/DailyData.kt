@@ -1,9 +1,6 @@
 package com.azizov.habitsense.domain.model
 
-/**
- * Aggregated daily signals for one [dateString].
- * [activeHabitIds] distinguishes a missed habit from a habit that did not exist yet.
- */
+// activeHabitIds separates missed habits from habits that did not exist yet.
 data class DailyData(
     val dateString: String,
     val habitCompletionById: Map<Long, Boolean>,

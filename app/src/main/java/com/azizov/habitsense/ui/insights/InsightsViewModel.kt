@@ -49,7 +49,7 @@ data class PredictionItem(
 
 data class DayTypeItem(
     val name: String,
-    /** Debug only. */
+    // Shown only in debug
     val rawLabel: String,
     val dayCount: Int,
     val sharePercent: Int,
@@ -62,7 +62,6 @@ data class RelationshipItem(
     val detail: String,
     val strength: Float,
     val isNegative: Boolean,
-    /** Debug only. */
     val debugDetail: String,
 )
 
@@ -299,7 +298,7 @@ class InsightsViewModel(
         }
     }
 
-    /** Debug: writes the whole database (earliest day..yesterday) as CSV; independent of the selected range. */
+    // Exports all data, not just the selected range.
     private fun exportDeviceData() {
         if (state.isExporting) return
         val today = DateStringUtils.format(LocalDate.now())
@@ -342,7 +341,6 @@ class InsightsViewModel(
             .filter { prediction ->
                 habitCreatedAt[prediction.habitId]?.let { it <= today } == true
             }
-            // Least likely first; only the strategy's own verdict is shown.
             .sortedBy { it.probabilityComplete }
             .map { prediction ->
                 PredictionItem(
@@ -352,7 +350,6 @@ class InsightsViewModel(
             }
     }
 
-    /** Profiles arrive sorted largest first; names come from their traits. */
     private fun mapDayTypes(profiles: List<DayTypeProfile>): List<DayTypeItem> {
         val total = profiles.sumOf { it.dayCount }
         if (total == 0) return emptyList()

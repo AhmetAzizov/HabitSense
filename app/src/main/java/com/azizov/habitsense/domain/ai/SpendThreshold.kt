@@ -2,14 +2,8 @@ package com.azizov.habitsense.domain.ai
 
 import com.azizov.habitsense.domain.model.DailyData
 
-/** Shared high-spend rule for HeuristicDayClusterer and AprioriCorrelationAnalyzer. */
 object SpendThreshold {
-    /**
-     * Median of daily [DailyData.expenseTotal] over [dailyData] (days with no expenses count as 0.0); 0.0 when empty.
-     * When that median is 0.0 (most days have no expenses), falls back to the median of days with expenses,
-     * so a sparse spender's every purchase is not high spend.
-     * With a single day, the median equals that day's total, so [isHighSpend] is false for that day alone.
-     */
+    // Median of the daily totals. If that is 0 (most days have no expenses), use the median of days with expenses.
     fun highSpendThreshold(dailyData: List<DailyData>): Double {
         if (dailyData.isEmpty()) return 0.0
         val totals = dailyData.map { it.expenseTotal }

@@ -15,7 +15,7 @@ class BenjaminiHochbergTest(unittest.TestCase):
             self.assertAlmostEqual(want, got)
 
     def test_step_up_minimum_and_empty(self):
-        # 0.8 * 2 / 1 = 1.6, but the step-up minimum with the larger p (0.9 * 2 / 2) gives 0.9.
+        # 0.8 * 2 / 1 = 1.6, but the larger p gives 0.9
         self.assertEqual([0.9, 0.9], benjamini_hochberg([0.9, 0.8]))
         self.assertEqual([], benjamini_hochberg([]))
 

@@ -7,10 +7,7 @@ import com.azizov.habitsense.domain.util.DateStringUtils
 class HabitPredictionFeatureBuilder(
     private val windowDays: Int = HabitPredictionFeatureSchema.WINDOW_DAYS
 ) {
-    /**
-     * [history] must be contiguous calendar days ending the day before [targetDateString]
-     * (as produced by DailyDataRepository.buildDailyDataRange). Only the last [windowDays] are used.
-     */
+    // history must be consecutive days ending the day before the target.
     fun build(
         history: List<DailyData>,
         targetHabitId: Long,

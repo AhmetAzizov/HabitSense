@@ -52,7 +52,7 @@ class HabitPredictionEvaluatorTest {
             }
         }
 
-        // From day 1, habit 2 does not exist yet on 07-01, so that day adds one sample, not two.
+        // Habit 2 does not exist on 07-01, so that day adds one sample.
         val fromFirstDay = evaluator.evaluate(
             predictors = listOf(RecordingPredictor()),
             dailyDataAscending = timeline,
@@ -113,7 +113,7 @@ class HabitPredictionEvaluatorTest {
 
     @Test
     fun collectSamples_matchesEvaluate_andCarriesDateAndHabit() {
-        // Habit 2 is created on 07-04: no sample for it before that date.
+        // Habit 2 is created on 07-04.
         val timeline = (1..8).map { index ->
             val date = "2026-07-0$index"
             if (index < 4) {
@@ -135,14 +135,13 @@ class HabitPredictionEvaluatorTest {
             assertEquals(evaluation.fallbackDays, samples.fallbackDays)
             assertEquals(evaluation.metrics, PredictionMetrics.compute(samples.samples))
 
-            // 2 days with only habit 1 (07-02, 07-03), then 5 days with both habits.
+            // 2 days with only habit 1, then 5 days with both
             assertEquals(12, samples.samples.size)
             assertTrue(samples.samples.none { it.habitId == 2L && it.targetDate < "2026-07-04" })
             samples.samples.forEach { dated ->
                 val targetDay = timeline.single { it.dateString == dated.targetDate }
                 assertEquals(targetDay.completionFor(dated.habitId), dated.label)
             }
-            // Order: target date ascending, then habitIds order.
             assertEquals(
                 samples.samples.sortedWith(compareBy({ it.targetDate }, { habitIds.indexOf(it.habitId) })),
                 samples.samples

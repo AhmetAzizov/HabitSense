@@ -1,22 +1,10 @@
 #!/usr/bin/env python3
 """
-Evaluation only: analyse the CSVs exported by the real-data tests (DaylioEvaluationInstrumentedTest,
-DeviceDataEvaluationInstrumentedTest). Pick the dataset with --dataset (default daylio); it sets the
-re-tune label and the default report path tools/reports/<dataset>_threshold_report.json.
+Adds BH q-values and a split-half stability flag to the links of a real-data run (daylio or device).
+With --samples it also re-tunes the thresholds on the first 30% of dates and scores them on the rest.
+Evaluation only, the model is not changed. The samples CSV must stay local.
 
-- Correlation links: Benjamini-Hochberg q-values per window for Spearman, and a split-half stability
-  flag (significant in both halves with the same sign for Spearman; rule present in both halves for Apriori).
-- Thresholds (with --samples): each predictor's threshold is re-chosen with habit_metrics.choose_threshold
-  on the first 30% of target dates, and both the deployed and re-tuned decisions are scored on the
-  remaining 70% ("re-tuned on <dataset> (evaluation only)"). Nothing here is written to the model or its metadata.
-
-The samples CSV rebuilds per-day data and stays local (docs/results/local/, gitignored).
-
-Usage:
-  python3 tools/real_data_report.py --links docs/results/daylio_links_<stamp>.csv \
-      [--samples docs/results/local/daylio_prediction_samples.csv]
-  python3 tools/real_data_report.py --dataset device --links docs/results/device_links_<stamp>.csv \
-      [--samples docs/results/local/device_prediction_samples_<stamp>.csv]
+Usage: python3 tools/real_data_report.py --links <links.csv> [--samples <samples.csv>] [--dataset device]
 """
 
 from __future__ import annotations
@@ -43,7 +31,6 @@ APRIORI = "AprioriRuleMining"
 
 
 def retune_label(dataset: str = DEFAULT_DATASET) -> str:
-    """"re-tuned on Daylio (evaluation only)" for daylio; other datasets use their display name."""
     return f"re-tuned on {DATASET_NAMES.get(dataset, dataset)} (evaluation only)"
 
 
@@ -59,7 +46,7 @@ def load_csv(path: Path) -> list[dict]:
 
 
 def benjamini_hochberg(pvalues: list[float]) -> list[float]:
-    """BH q-values in input order (step-up, monotone, capped at 1)."""
+    """Q-values in the order of the input."""
     m = len(pvalues)
     if m == 0:
         return []
@@ -74,7 +61,6 @@ def benjamini_hochberg(pvalues: list[float]) -> list[float]:
 
 
 def split_dates(dates, tune_fraction: float = 0.3) -> tuple[list[str], list[str]]:
-    """Sorted unique dates: the first round(n * fraction) tune, the rest evaluate."""
     unique = sorted(set(dates))
     cut = round(len(unique) * tune_fraction)
     if cut < 1 or cut >= len(unique):
@@ -125,7 +111,6 @@ def retune(samples_rows: list[dict], tune_fraction: float = 0.3, dataset: str = 
 
 
 def link_tables(links_rows: list[dict]) -> dict:
-    """Full-window links of both methods, each with a split-half stability flag."""
     spearman: dict[str, dict[frozenset, dict]] = {w: {} for w in WINDOWS}
     apriori: dict[str, dict[frozenset, list[dict]]] = {w: defaultdict(list) for w in WINDOWS}
 

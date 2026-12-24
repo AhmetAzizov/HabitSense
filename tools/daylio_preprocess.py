@@ -1,13 +1,9 @@
 #!/usr/bin/env python3
 """
-Turn the raw Daylio export (Kaggle "Daylio Mood Tracker", Daylio_Abid.csv) into a clean per-day
-dataset for DaylioEvaluationInstrumentedTest. Evaluation only.
+Turns the raw Daylio export (Kaggle, Daylio_Abid.csv) into one row per day for DaylioEvaluationInstrumentedTest.
+The license does not allow committing the raw file or the output.
 
-The raw file and the clean output are never committed (license): the output goes to the gitignored
-app/src/androidTest/assets/daylio/ folder. The JSON report holds aggregates only.
-
-Standard library only, so it can run isolated on the downloaded file:
-  python3 -I tools/daylio_preprocess.py --input ~/Downloads/Daylio_Abid.csv
+Usage: python3 -I tools/daylio_preprocess.py --input ~/Downloads/Daylio_Abid.csv
 """
 
 from __future__ import annotations
@@ -51,7 +47,7 @@ def parse_activities(raw: str) -> set[str]:
 
 
 def merge_day(entries: list[tuple[int, set[str]]]) -> tuple[int, set[str]]:
-    """Mood = mean rounded half up; activities = union of all entries that day."""
+    """Mood is the mean of the day, rounded half up."""
     if not entries:
         raise ValueError("no entries")
     mean = sum(mood for mood, _ in entries) / len(entries)

@@ -131,7 +131,7 @@ class InsightsPipeline(
             analyzer.analyze(dailyData = input.dailyData, habitIds = input.habitIds)
         }
 
-        // Descriptive summary: computed outside every measured block.
+        // Not part of the measured time.
         val dayTypes = DayTypeSummarizer.summarize(clusterExec.result, input.dailyData)
 
         return LoggedInsightsResult(

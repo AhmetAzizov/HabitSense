@@ -27,7 +27,6 @@ import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import com.azizov.habitsense.ui.theme.HabitSenseTheme
 
-/** A tappable habit tile; the whole tile toggles completion. */
 @Composable
 fun HabitRow(
     name: String,

@@ -30,7 +30,7 @@ class DeviceDataCsvTest {
         assertEquals(listOf("Gym morning", "Read"), snapshot.habits.map { it.name })
         assertEquals(listOf("2026-01-01", "2026-01-02"), snapshot.habits.map { it.createdAtDateString })
         assertEquals(listOf(true, null), snapshot.days[0].habitCells)
-        // Day 2 has no mood, no expense and no habit log row: not logged, both habits missed.
+        // Nothing is logged on day 2, so both habits count as missed.
         assertFalse(snapshot.days[1].hasLog)
         assertEquals(listOf(false, false), snapshot.days[1].habitCells)
         assertTrue(snapshot.days[2].hasLog)

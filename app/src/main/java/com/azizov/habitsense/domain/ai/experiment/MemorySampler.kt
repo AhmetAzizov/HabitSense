@@ -1,10 +1,8 @@
 package com.azizov.habitsense.domain.ai.experiment
 
 interface MemorySampler {
-    /** Bytes currently used on the managed heap (total minus free). */
     fun usedHeapBytes(): Long
 
-    /** Bytes allocated on the native heap, or null if the platform cannot report it. */
     fun nativeHeapBytes(): Long?
 }
 

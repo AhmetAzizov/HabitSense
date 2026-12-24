@@ -9,18 +9,17 @@ import kotlinx.coroutines.flow.Flow
 
 @Dao
 interface HabitDao {
-    /** Creates a habit. Fails with SQLiteConstraintException if the id already exists; use [update] to edit. */
+    // No REPLACE here, it would also delete the habit's logs.
     @Insert
     suspend fun insert(habit: HabitEntity): Long
 
     @Insert
     suspend fun insertAll(habits: List<HabitEntity>): List<Long>
 
-    /** Edits an existing habit in place; its logs are kept. Returns the number of rows updated (0 if the id does not exist). */
     @Update
     suspend fun update(habit: HabitEntity): Int
 
-    /** Deletes the habit and, through the habit_logs foreign key (CASCADE), all of its logs. */
+    // Also deletes the habit's logs (cascade).
     @Query("DELETE FROM habits WHERE id = :habitId")
     suspend fun deleteById(habitId: Long): Int
 

@@ -13,23 +13,17 @@ data class SyntheticDataConfig(
     val maxExpenseAmount: Double = 250.0,
     val clearExistingData: Boolean = true,
     val profile: SyntheticDataProfile = SyntheticDataProfile.ENRICHED,
-    /** Lag-1 autocorrelation of latent mood (ENRICHED Gaussian AR(1)). */
+    // Lag-1 autocorrelation of mood, AR(1)
     val moodPersistence: Float = 0.65f,
-    /** Mean of latent mood before rounding to 1..5 (ENRICHED). */
     val moodMean: Float = 3f,
-    /** Long-run standard deviation of latent mood, independent of [moodPersistence] (ENRICHED). */
+    // Long-run SD, does not depend on moodPersistence
     val moodStdDev: Float = 1.1f,
-    /** Logit shift for a full 2-point mood move from neutral (3 to 5, or 3 to 1), before the per-habit factor of 0.75..1.25. */
+    // Logit shift for a full 2-point mood move (3 to 5 or 3 to 1), then scaled per habit by 0.75 to 1.25
     val moodLinkedCompletionStrength: Float = 0.45f,
     val streakBonusPerDay: Float = 0.32f,
     val maxStreakBonusDays: Int = 5,
-    /**
-     * Multiplies each habit's weekday logit offsets (ENRICHED); 0 removes the weekday effect.
-     * Random draws are unchanged, so the default 1 reproduces existing seeds exactly.
-     */
+    // Multiplies the weekday offsets, 0 turns them off. Random draws stay the same, so 1 keeps old seeds unchanged.
     val weekdayEffectScale: Float = 1f,
-    /** Higher spend on low-mood days (ENRICHED expenses). */
     val expenseLowMoodBoost: Float = 1.35f,
-    /** Days between each default habit's [HabitEntity.createdAtDateString]; 0 = all on [startDate]. */
     val habitCreationStaggerDays: Int = 14
 )

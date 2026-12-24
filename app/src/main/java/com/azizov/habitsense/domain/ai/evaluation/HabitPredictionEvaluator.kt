@@ -11,7 +11,6 @@ data class PredictorEvaluation(
     val fallbackDays: Int
 )
 
-/** Every sample one predictor produced in a walk-forward run, in target-date then habitIds order. */
 data class PredictorSamples(
     val strategyName: String,
     val strategyVersion: String,

@@ -36,15 +36,10 @@ data class DayHabitItem(val habitId: Long, val name: String, val completed: Bool
 
 data class DayExpenseItem(val id: Long, val amount: Double, val note: String?)
 
-/** Display label such as "Friday, 11 December" for a `YYYY-MM-DD` key. */
 fun dayLabel(dateString: String): String =
     DateStringUtils.parse(dateString)
         .format(DateTimeFormatter.ofPattern("EEEE, d MMMM", Locale.getDefault()))
 
-/**
- * Habits, mood and expenses for one day. Shared by Today and Debug day; each screen keeps its own
- * header and ViewModel. [habitFormExtra] is drawn above the new-habit row (Debug day's creation date).
- */
 @Composable
 fun DayEditor(
     habits: List<DayHabitItem>,
@@ -237,10 +232,8 @@ private fun CountLabel(text: String) {
     )
 }
 
-/** Space between blocks inside a card (title to content, list to form). */
 private val CARD_GAP = 12.dp
 
-/** Space between items in one list or row. */
 private val ITEM_GAP = 8.dp
 
 private val FIELD_SHAPE = RoundedCornerShape(12.dp)

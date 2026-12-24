@@ -13,16 +13,15 @@ data class ExperimentContext(
     val task: StrategyTask,
     val strategyName: String,
     val strategyVersion: String,
-    /** null for reference predictors outside StrategyFactory, e.g. HistoricalRate. */
+    // null for predictors outside StrategyFactory
     val mode: StrategyMode?,
-    /** 0 when the strategy uses no feature builder (moving average, heuristic, Spearman, Apriori, HistoricalRate). */
+    // 0 if the strategy has no feature builder
     val featureSchemaVersion: Int,
     val inputStartDate: String,
     val inputEndDate: String,
     val inputDayCount: Int,
     val habitCount: Int,
     val parameters: Map<String, Any> = emptyMap(),
-    /** Free-form grouping key, e.g. "eval-seed-101" or "latency-seed-101". */
     val runLabel: String? = null
 ) {
     init {

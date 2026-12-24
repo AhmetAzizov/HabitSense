@@ -62,7 +62,7 @@ fun TrendChart(
         axisLineColor = MaterialTheme.colorScheme.outline,
     )
     ProvideChartStyle(style) {
-        // Built inside ProvideChartStyle so lines and columns take the theme's colors.
+        // Must be inside ProvideChartStyle, otherwise the chart uses Vico's grey defaults.
         val chart = when (type) {
             TrendChartType.LINE -> lineChart(axisValuesOverrider = overrider)
             TrendChartType.COLUMN -> columnChart(axisValuesOverrider = overrider)

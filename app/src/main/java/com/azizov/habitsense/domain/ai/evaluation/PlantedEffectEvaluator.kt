@@ -8,7 +8,7 @@ enum class PlantedEffect { MOOD_COMPLETION, LOW_MOOD_SPEND }
 
 data class EffectDetectionResult(
     val effect: PlantedEffect,
-    /** One entry per planted pair: "habit_<id>" for MOOD_COMPLETION, "expense_total" for LOW_MOOD_SPEND. */
+    // Keys are habit_<id>, or expense_total for LOW_MOOD_SPEND.
     val detectedByTarget: Map<String, Boolean>
 ) {
     val plantedCount: Int get() = detectedByTarget.size

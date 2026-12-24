@@ -31,7 +31,7 @@ class ClusteringQualityTest {
         val vectors = listOf(vec(0f, 0f), vec(0.1f, 0f), vec(10f, 10f))
         val ids = intArrayOf(0, 0, 1)
         val score = ClusteringQuality.silhouette(vectors, ids)
-        // Singleton (index 2) scores 0; the other two points share a tight cluster ~0.993 each.
+        // The single point (index 2) scores 0, the other two about 0.993.
         assertEquals(0.6619408070326775, score!!, 1e-9)
     }
 
