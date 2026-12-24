@@ -19,7 +19,7 @@ data class SyntheticDataConfig(
     val moodMean: Float = 3f,
     /** Long-run standard deviation of latent mood, independent of [moodPersistence] (ENRICHED). */
     val moodStdDev: Float = 1.1f,
-    /** Logit shift per point of mood above/below neutral (3). */
+    /** Logit shift for a full 2-point mood move from neutral (3 to 5, or 3 to 1), before the per-habit factor of 0.75..1.25. */
     val moodLinkedCompletionStrength: Float = 0.45f,
     val streakBonusPerDay: Float = 0.32f,
     val maxStreakBonusDays: Int = 5,
